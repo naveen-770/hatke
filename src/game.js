@@ -399,7 +399,8 @@ export class Game {
     const low = rows.length ? rows.filter((r) => r.pts === rows[0].pts) : [];
     if (low.length && low.length < rows.length) g.result.penalty = this.penalty(pick(low).pid);
     s.phase = 'reveal';
-    s.deadline = now + 11000 + Math.min(6000, rows.length * 700);
+    // Hatke and Team Dive first show everyone sinking into the well, which takes about four seconds.
+    s.deadline = now + (g.mode === 'ulta' ? 11000 : 15000) + Math.min(6000, rows.length * 700);
   }
 
   penalty(pid) {

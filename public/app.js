@@ -1,4 +1,5 @@
 import qrcode from '/qr.js';
+import { SCENE, THEME, GARLAND } from '/scenes.js';
 
 const $ = (id) => document.getElementById(id);
 const main = $('main'), say = $('say'), composer = $('composer');
@@ -41,6 +42,9 @@ function saw(k) {
 }
 
 let ws, S = null, prev = null, joined = false, dead = null, tries = 0, lastPong = 0, offset = 0, bestRtt = 1e9, dbl = false, throwing = false, sending = 0;
+let phaseAt = 0, phaseMs = 16000, flight = null, sheet = null;
+const at = {}; // when each player joined or answered, so their hop plays once
+const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 
 // ---------- sound ----------
 let ac, mute = store.get('hatke-mute') === '1';
@@ -60,6 +64,12 @@ function bang() {
   const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = b; g.gain.value = 0.6; s.connect(g).connect(ac.destination); s.start();
   tone(120, 0.6, 'sine', 0.5, 30);
 }
+// A short dhol roll for the winner.
+function dhol() {
+  [0, 0.18, 0.36, 0.45, 0.54, 0.72, 0.9, 1.08, 1.17, 1.26, 1.44].forEach((t, i) => { if (i % 3 === 2) tone(520, 0.05, 'triangle', 0.16, 300, t); else tone(i % 2 ? 150 : 105, 0.2, 'sine', 0.42, 48, t); });
+}
+// Runs later, but only if the same screen is still showing.
+function later(ms, fn) { const p = S.phase, r = S.round; setTimeout(() => { if (S?.phase === p && S.round === r) fn(); }, ms); }
 const buzz = (p) => { try { navigator.vibrate?.(p); } catch { /* unsupported */ } };
 let tickT;
 function ticking() {
@@ -121,14 +131,22 @@ function apply(s) {
   prev = S; S = s;
   const fresh = !prev || prev.phase !== s.phase || prev.round !== s.round;
   const me = s.me;
+  if (fresh) { bits.length = 0; phaseAt = performance.now(); phaseMs = s.deadline ? Math.max(1000, s.deadline - now()) : 16000; flight = null; }
+  for (const p of s.players) {
+    const old = prev?.players.find((x) => x.id === p.id);
+    if (prev && !old) at['j' + p.id] = performance.now();
+    if (p.done && old && !old.done) at['d' + p.id] = performance.now();
+  }
+  if (!fresh && s.phase === 'bomb' && prev.holder !== s.holder) flight = { from: prev.holder, at: performance.now() };
+  if (sheet && s.phase !== 'lobby') $('menu').close();
   if (me) saw(s.q?.k);
   if (fresh) {
     throwing = false; dbl = !!s.mine?.dbl; sending = 0;
     if (['ask', 'get', 'lobby', 'reveal', 'boom', 'over'].includes(s.phase)) say.value = '';
     if (s.phase === 'ask') tone(520, 0.12, 'triangle', 0.12, 780);
-    if (s.phase === 'reveal') { const r = s.result.rows.find((x) => x.pid === me); if (r?.pts > 0) { tone(660, 0.12, 'triangle', 0.12); tone(990, 0.22, 'triangle', 0.12, 990, 0.12); } else if (r) tone(300, 0.4, 'triangle', 0.12, 120); if (r && r.tier === 3 && r.pts > 0 || s.result.all) burst(); }
-    if (s.phase === 'boom') { bang(); buzz(s.boom.pid === me ? [300, 80, 400] : 160); burst(['#ffc31f', '#ff6a2b', '#fff1d2']); }
-    if (s.phase === 'over') { burst(); setTimeout(burst, 600); }
+    if (s.phase === 'reveal') revealSounds(s);
+    if (s.phase === 'boom') { bang(); buzz(s.boom.pid === me ? [300, 80, 400] : 160); smoke(); if (!calm) document.body.animate([0, -14, 12, -10, 8, -5, 3, 0].map((x, i) => ({ transform: `translate(${x}px,${i % 2 ? 7 : -5}px)` })), 560); }
+    if (s.phase === 'over') { dhol(); burst(); setTimeout(burst, 600); setTimeout(burst, 1300); }
     main.scrollTop = 0;
   }
   if (s.phase === 'ask' && s.mine?.draft && (fresh || s.mine.text !== prev?.mine?.text)) { sending = 0; tone(180, 0.16, 'sawtooth', 0.06, 120); buzz(60); say.focus({ preventScroll: true }); say.select(); }
@@ -142,17 +160,48 @@ function apply(s) {
   if (s.phase === 'ask' && fresh) say.focus({ preventScroll: true });
 }
 
+function revealSounds(s) {
+  const rows = s.result.rows, mine = rows.find((x) => x.pid === s.me), end = diveSecs(s) * 1000;
+  if (s.mode !== 'ulta' && rows.length) { tone(520, end / 1000 - 0.5, 'sine', 0.05, 110, 0.4); for (const r of rows) later((0.5 + sink(depthOf(r))) * 1000, () => tone(300 - 45 * (r.tier ?? 0), 0.12, 'sine', 0.12, 90)); }
+  later(end, () => {
+    render();
+    if (mine?.pts > 0) { tone(660, 0.12, 'triangle', 0.12); tone(990, 0.22, 'triangle', 0.12, 990, 0.12); } else if (mine) tone(300, 0.4, 'triangle', 0.12, 120);
+    if ((mine?.tier === 3 && mine.pts > 0) || s.result.all || (tv && rows.some((r) => r.tier === 3 && r.pts > 0))) burst();
+  });
+}
+
 // ---------- drawing ----------
 const P = (id) => S.players.find((p) => p.id === id) || { name: 'Someone', av: 0 };
 const nm = (id) => (id === S.me ? 'You' : esc(P(id).name));
 const chip = (p, cls = '', extra = '') => `<span class="p ${p.on ? '' : 'off'} ${p.id === S.me ? 'me' : ''} ${cls}"><i>${AV[p.av]}</i>${esc(p.name)}${extra}</span>`;
 const BOMB = `<svg class="bombsvg" viewBox="0 0 200 200" aria-hidden="true"><path d="M112 58q8-40 46-32" fill="none" stroke="#33050b" stroke-width="13" stroke-linecap="round"/><path d="M112 58q8-40 46-32" fill="none" stroke="#ffe9b8" stroke-width="6" stroke-linecap="round"/><g class="spark"><path d="M158 2l6 15 16-6-8 14 15 8-17 3 2 17-13-11-12 12 1-17-17-3 15-8-8-14 15 5z" fill="#ff6a2b"/><circle cx="159" cy="27" r="9" fill="#fff6d8"/></g><clipPath id="bc"><circle cx="96" cy="122" r="66"/></clipPath><circle cx="96" cy="122" r="71" fill="#33050b"/><g clip-path="url(#bc)"><path d="M20 40h160v160H20z" fill="#2f8a43"/><path d="M10 96q86-54 176 4M8 118q88-54 180 4M10 140q86-54 176 4M16 162q80-52 166 4M28 184q68-46 140 4" fill="none" stroke="#17632d" stroke-width="7"/><path d="M52 40q-34 80 20 164M78 40q-34 80 20 164M104 40q-34 80 20 164M130 40q-34 80 20 164" fill="none" stroke="#66b46f" stroke-width="5" opacity=".75"/><path d="M130 66a66 66 0 0 1-50 122 80 80 0 0 0 82-66 66 66 0 0 0-32-56z" fill="#0d3f1c" opacity=".45"/></g></svg>`;
+const since = (k) => (performance.now() - (at[k] ?? -1e6)) / 1000;
+const hop = (k, cls) => { const t = since(k); return t < 0.8 ? [cls, `--a:${(-t).toFixed(2)}s`] : ['', '']; };
+// Everyone waits on the edge of the well and hops once they have answered.
+const edge = () => `<div class="edge"><div class="stand">${S.players.map((p) => { const [c, st] = hop('d' + p.id, 'hop'); return `<span class="st ${p.done ? 'done' : ''} ${p.on ? '' : 'off'} ${p.id === S.me ? 'me' : ''} ${S.mode === 'team' ? 't' + p.team : ''} ${c}" style="${st}"><i>${AV[p.av]}</i><small>${p.id === S.me ? 'You' : esc(p.name)}</small></span>`; }).join('')}</div><div class="lip"></div></div>`;
+// Sutli Bomb seats: a circle with your own seat at the bottom.
+const seats = () => { const o = [...S.order.filter((id) => S.players.some((p) => p.id === id)), ...S.players.map((p) => p.id).filter((id) => !S.order.includes(id))]; const k = Math.max(0, o.indexOf(S.me)); return o.map((id, i) => { const a = Math.PI / 2 + (2 * Math.PI * (i - k)) / o.length; return { id, x: 50 + 41 * Math.cos(a), y: 50 + 41 * Math.sin(a) }; }); };
+const circle = (mid) => { const all = seats(), h = all.find((s) => s.id === S.holder); return `<div class="circle ${all.length > 9 ? 'full' : ''}">${all.map((s) => { const p = P(s.id); return `<span class="seat ${p.lives ? '' : 'out'} ${p.on ? '' : 'off'} ${s.id === S.holder ? 'hold' : ''}" style="left:${s.x.toFixed(1)}%;top:${s.y.toFixed(1)}%"><i>${p.lives ? AV[p.av] : '👻'}</i><small>${s.id === S.me ? 'You' : esc(p.name)}</small><span class="dots" aria-label="${p.lives} lives">${'●'.repeat(p.lives)}</span></span>`; }).join('')}<div class="mid">${mid}</div>${h ? `<div class="fly" style="left:${h.x.toFixed(1)}%;top:${h.y.toFixed(1)}%">${BOMB}</div>` : ''}</div>`; };
+function throwBomb() {
+  const el = main.querySelector('.fly'), t = flight ? performance.now() - flight.at : 1e9;
+  if (!el || calm || t > 430 || getComputedStyle(el).position === 'static') return;
+  const all = seats(), a = all.find((s) => s.id === flight.from), b = all.find((s) => s.id === S.holder), w = el.parentElement.clientWidth / 100;
+  if (!a || !b) return;
+  const dx = (a.x - b.x) * w, dy = (a.y - b.y) * w;
+  el.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: `translate(${dx / 2}px,${dy / 2 - 70}px) scale(1.5) rotate(200deg)`, offset: 0.5 }, { transform: 'none' }], { duration: 430, easing: 'ease-in-out' }).currentTime = t;
+}
 const question = (q, small = '') => `<div class="q">${small ? `<small>${small}</small>` : ''}<h2>${esc(q.text)}</h2>${q.letter ? `<div class="letter" aria-label="starting with ${q.letter}">${q.letter.toUpperCase()} se</div>` : ''}</div>`;
 const qr = (text) => { const q = qrcode(0, 'M'); q.addData(text); q.make(); const n = q.getModuleCount(); let d = ''; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`; return `<svg viewBox="-1 -1 ${n + 2} ${n + 2}" role="img" aria-label="QR code to join" shape-rendering="crispEdges"><path d="M-1-1h${n + 2}v${n + 2}h-${n + 2}z" fill="#fff"/><path d="${d}" fill="#1c0206"/></svg>`; };
 const link = () => `${location.origin}/${room}`;
 const emoRow = () => (S.me ? `<div class="emo">${EMO.map((e, i) => `<button data-a="emo" data-i="${i}" aria-label="React ${e}">${e}</button>`).join('')}</div>` : '');
 const seg = (key, opts) => `<div class="seg">${opts.map(([v, l]) => `<button data-a="set" data-k="${key}" data-v="${v}" aria-pressed="${S.set[key] === v}" ${S.canHost ? '' : 'disabled'}>${l}</button>`).join('')}</div>`;
 
+const PEN = { off: 'no penalty', dare: 'dares', sip: 'sips' };
+const setLine = () => [S.set.mode === 'bomb' ? '' : `${S.set.rounds} questions, ${S.set.secs} sec`, S.set.mode === 'ulta' ? '' : S.set.packs.length === Object.keys(PACK).length ? 'all topics' : `${S.set.packs.length} topics`, PEN[S.set.penalty]].filter(Boolean).join(', ');
+const setSheet = () => `<h2>Settings</h2><div class="set">${S.canHost ? '' : '<p class="dim">Only the host can change these.</p>'}
+  ${S.set.mode === 'bomb' ? '' : `<div><h3>Questions</h3>${seg('rounds', [[5, '5'], [7, '7'], [10, '10']])}</div><div><h3>Time to answer</h3>${seg('secs', [[15, '15 sec'], [25, '25 sec'], [40, '40 sec']])}</div>`}
+  ${S.set.mode === 'ulta' ? '' : `<div><h3>Topics</h3><div class="seg">${Object.entries(PACK).map(([k, l]) => `<button data-a="pack" data-v="${k}" aria-pressed="${S.set.packs.includes(k)}" ${S.canHost ? '' : 'disabled'}>${l}</button>`).join('')}</div></div>`}
+  <div><h3>Penalty for the round's loser</h3>${seg('penalty', [['off', 'None'], ['dare', 'Dare'], ['sip', 'Sip or paani']])}</div><button class="btn" data-a="close">Done</button></div>`;
 const screens = {
   home() {
     return `<div class="home"><div class="poster">${BOMB}<h1>हटके</h1><p>Give the answer nobody else will.</p></div>
@@ -170,15 +219,12 @@ const screens = {
     const n = S.players.filter((p) => p.on).length;
     const kick = (p) => (S.canHost && p.id !== S.me && S.me ? `<button data-a="kick" data-id="${p.id}" aria-label="Remove ${esc(p.name)}">×</button>` : '');
     return `<div class="stackv"><div class="codebox">${qr(link())}<div><p>Scan, or open ${esc(location.host)} and enter</p><b>${S.code}</b><p>${n} of 15 here</p></div></div>
-      ${S.me ? '<button class="btn alt" data-a="share">Send the link to friends</button>' : ''}
-      <div class="ppl">${S.players.map((p) => chip(p, team ? 't' + p.team : '', (p.id === S.host ? ' <small>host</small>' : '') + kick(p))).join('')}</div>
+      ${S.me ? '<div class="two"><button class="btn alt" data-a="share">Send the link</button><button class="btn alt" data-a="settings">Settings</button></div>' : ''}
+      <div class="ppl">${S.players.map((p) => chip(p, (team ? 't' + p.team : '') + (since('j' + p.id) < 0.8 ? ' pop' : ''), (p.id === S.host ? ' <small>host</small>' : '') + kick(p))).join('')}</div>
       ${team && S.me ? `<div class="row"><button class="btn alt" data-a="team">Switch my team</button>${S.canHost ? '<button class="btn alt" data-a="shuffle">Shuffle teams</button>' : ''}</div>` : ''}
       <div class="modes">${Object.entries(MODE).map(([k, [t, d]]) => `<button data-a="set" data-k="mode" data-v="${k}" aria-pressed="${S.set.mode === k}" ${S.canHost ? '' : 'disabled'}><b>${t}</b><span>${d}</span></button>`).join('')}</div>
-      ${S.me ? `<div class="set">
-        ${S.set.mode === 'bomb' ? '' : `<div><h3>Questions</h3>${seg('rounds', [[5, '5'], [7, '7'], [10, '10']])}</div><div><h3>Time to answer</h3>${seg('secs', [[15, '15 sec'], [25, '25 sec'], [40, '40 sec']])}</div>`}
-        ${S.set.mode === 'ulta' ? '' : `<div><h3>Topics</h3><div class="seg">${Object.entries(PACK).map(([k, l]) => `<button data-a="pack" data-v="${k}" aria-pressed="${S.set.packs.includes(k)}" ${S.canHost ? '' : 'disabled'}>${l}</button>`).join('')}</div></div>`}
-        <div><h3>Penalty for the round's loser</h3>${seg('penalty', [['off', 'None'], ['dare', 'Dare'], ['sip', 'Sip or paani']])}</div></div>
-      <div class="foot">${S.canHost ? `<button class="btn" data-a="start">Start ${MODE[S.set.mode][0]}</button>` : `<p class="dim" style="text-align:center">Waiting for ${nm(S.host)} to start</p>`}</div>` : ''}</div>`;
+      <p class="dim setline">${setLine()}</p>
+      ${S.me ? `<div class="foot">${S.canHost ? `<button class="btn" data-a="start">Start ${MODE[S.set.mode][0]}</button>` : `<p class="dim" style="text-align:center">Waiting for ${nm(S.host)} to start</p>`}</div>` : ''}</div>`;
   },
   intro() {
     const [t, d] = MODE[S.mode];
@@ -189,34 +235,41 @@ const screens = {
     const last = S.round === S.total && S.mode !== 'ulta';
     const m = S.mine;
     const done = S.players.filter((p) => p.done).length;
-    return `<div class="stackv">${question(S.q, last ? 'Final question: triple points' : `Question ${S.round} of ${S.total}`)}
+    return `<div class="stackv askv">${question(S.q, last ? 'Final question: triple points' : `Question ${S.round} of ${S.total}`)}
       ${m?.draft ? `<div class="said try"><p>Not on our list. Check it, or type another:</p><b>${esc(m.text)}</b><div class="row"><button data-a="retry">Try again</button><button data-a="keep">${S.players.filter((p) => p.on).length > 1 ? 'Ask friends to vote' : 'Skip this one'}</button></div></div>`
     : m ? `<div class="said"><p>${m.unknown ? 'Your friends will vote on this' : `Locked in${m.dbl ? ' with 2x' : ''}`}</p><b>${esc(m.name || m.text)}</b></div>` : ''}
       ${S.mates?.length ? `<div class="note"><b>Your team said</b><br>${S.mates.map((x) => `${esc(P(x.id).name)}: ${esc(x.text)}`).join('<br>')}</div>` : ''}
-      <p class="dim" style="text-align:center">${done} of ${S.players.filter((p) => p.on || p.done).length} answered</p>
-      <div class="ppl" style="justify-content:center">${S.players.map((p) => chip(p, p.done ? 'done' : '')).join('')}</div></div>`;
+      <div class="wait"><p>${done} of ${S.players.filter((p) => p.on || p.done).length} answered</p>${edge()}</div></div>`;
   },
   vote() {
     return `<div class="stackv">${question(S.q, 'Is it right? And how rare?')}<ul class="rows one ballot">${S.pending.map((x, i) => `<li class="r" style="--i:${i}"><span class="av">${AV[P(x.pid).av]}</span><div><b>${esc(x.text)}</b><span>${nm(x.pid)}, ${x.n} voted</span></div>${!S.me || x.pid === S.me ? '' : `<div class="rate" role="group" aria-label="Vote on ${esc(x.text)}">${[['Nahi', 0], ['Theek hai', 40], ['Hatke', 70], ['Ekdum!', 100]].map(([l, n], d) => `<button data-a="vote" data-id="${x.pid}" data-d="${d}" aria-pressed="${x.my === d}">${l}<small>${n * S.mult}</small></button>`).join('')}</div>`}</li>`).join('')}</ul>${nextBtn()}</div>`;
   },
   reveal() {
-    const R = S.result;
-    const rows = R.rows.map((r, i) => {
-      const why = S.mode === 'ulta' ? (r.n > 1 ? `${r.n} said this` : 'Akele hi socha')
-        : r.clash ? `Same as ${r.clash.map(nm).join(', ')}` : r.no ? 'Not accepted' : r.voted ? `Friends said ${TIER[r.tier].toLowerCase()}` : TIER[r.tier];
-      const x = r.dbl ? (r.won ? ', 2x worked' : ', 2x failed') : r.spare ? ', not counted' : '';
-      return `<li class="r ${r.pts <= 0 ? 'zero' : r.tier === 3 || (S.mode === 'ulta' && r.pts >= 100) ? 'deep' : ''} ${S.mode === 'team' ? 't' + P(r.pid).team : ''}" style="--i:${i}"><span class="av">${AV[P(r.pid).av]}</span><div><b>${esc(r.text)}</b><span>${nm(r.pid)}: ${why}${x}</span></div><span class="pts">${r.pts > 0 ? '+' : ''}${r.pts}</span></li>`;
-    }).join('');
-    return `<div class="stackv">${question(S.q)}${R.all ? '<h2 class="big" style="text-align:center">Ek dimaag!</h2>' : ''}
-      ${S.mode === 'team' ? teams(R) : ''}${S.mode === 'ulta' || !R.rows.length ? '' : well(R.rows)}<ul class="rows">${rows || '<li class="r zero"><div><b>Nobody answered</b></div></li>'}</ul>
-      ${pen(R.penalty)}${R.missed?.length ? `<div class="note"><b>Hatke answers you missed</b><br>${R.missed.map(esc).join(', ')}</div>` : ''}${emoRow()}${nextBtn()}</div>`;
+    const R = S.result, T = diveSecs(S);
+    let body;
+    if (!R.rows.length) body = '<div class="note" style="text-align:center"><b>Nobody answered</b></div>';
+    else if (S.mode === 'ulta') {
+      const by = new Map();
+      for (const r of [...R.rows].reverse()) by.set(r.text, [...(by.get(r.text) || []), r]);
+      body = `<ul class="rows one">${[...by].map(([t, rs], i) => `<li class="r grp ${rs[0].pts <= 0 ? 'zero' : i ? '' : 'deep'}" style="--i:${i * 2}"><div><b>${esc(t)}</b><span class="faces">${rs.map((r) => `<span><i>${AV[P(r.pid).av]}</i>${nm(r.pid)}</span>`).join('')}</span></div><span class="pts">${rs[0].pts > 0 ? '+' : ''}${rs[0].pts}</span></li>`).join('')}</ul>`;
+    } else {
+      const list = [...R.rows].reverse().map((r, i) => {
+        const why = r.clash ? `Same as ${r.clash.map(nm).join(', ')}` : r.no ? 'Not accepted' : r.voted ? `Friends said ${TIER[r.tier].toLowerCase()}` : TIER[r.tier];
+        const x = r.dbl ? (r.won ? ', 2x worked' : ', 2x failed') : r.spare ? ', not counted' : '';
+        return `<li class="r ${r.pts <= 0 ? 'zero' : r.tier === 3 ? 'deep' : ''} ${S.mode === 'team' ? 't' + P(r.pid).team : ''}" style="--i:${i}"><span class="av">${AV[P(r.pid).av]}</span><div><b>${esc(r.text)}</b><span>${nm(r.pid)}: ${why}${x}</span></div><span class="pts">${r.pts > 0 ? '+' : ''}${r.pts}</span></li>`;
+      }).join('');
+      const wells = S.mode === 'team' ? [0, 1].map((t) => well(R.rows.filter((r) => P(r.pid).team === t), T, t)).join('') : well(R.rows, T);
+      body = `<div class="wells">${wells}</div>${S.mode === 'team' ? `<div class="late">${teams(R)}</div>` : ''}<ul class="rows">${list}</ul>`;
+    }
+    return `<div class="stackv" style="--T:${T}s">${question(S.q)}${R.all ? '<h2 class="big" style="text-align:center">Ek dimaag!</h2>' : ''}${body}
+      <div class="late stackv">${pen(R.penalty)}${R.missed?.length ? `<div class="note"><b>Hatke answers you missed</b><br>${R.missed.map(esc).join(', ')}</div>` : ''}${emoRow()}</div>${nextBtn()}</div>`;
   },
   pick() {
     if (S.picker === S.me) return `<div class="stackv"><h2 class="big" style="text-align:center">Bhoot ji, pick one</h2>${S.options.map((o, i) => `<button class="btn" data-a="cat" data-i="${i}">${esc(o.text)}${o.letter ? `, ${o.letter.toUpperCase()} se` : ''}</button>`).join('')}</div>`;
     return `<div class="center"><h2 class="big">Bhoot mode</h2><p>${nm(S.picker)} is out, so they pick the next category.</p>${ring()}</div>`;
   },
   get() {
-    return `<div class="arena">${question(S.q, 'Get ready')}${BOMB}<p class="who">${nm(S.holder)} ${S.holder === S.me ? 'start' : 'starts'}</p>${ring()}</div>`;
+    return `<div class="arena">${question(S.q, 'Get ready')}${circle(`<p class="who">${nm(S.holder)} ${S.holder === S.me ? 'start' : 'starts'}</p>`)}</div>`;
   },
   bomb() {
     const mine = S.holder === S.me, l = S.last, meP = P(S.me), ghost = S.me && !meP.lives;
@@ -229,11 +282,11 @@ const screens = {
     if (mine && throwing) S.players.filter((p) => p.lives && p.on && p.id !== S.me).forEach((p) => acts.push(`<button data-a="throw" data-id="${p.id}">${AV[p.av]} ${esc(p.name)}</button>`));
     if (mine && S.warn) acts.unshift(`<button class="jh" data-a="sure">Send "${esc(S.warn)}" anyway</button>`);
     if (ghost) acts.push(`<button data-a="phoonk" ${S.puffed ? 'disabled' : ''}>Phoonk: shorten the fuse</button>`);
-    return `<div class="arena h${S.heat}">${question(S.q)}${BOMB}<p class="who">${mine ? 'Tera number!' : `${nm(S.holder)} has it`}</p><p><strong>${line}</strong></p>${acts.length ? `<div class="act">${acts.join('')}</div>` : ''}${ring()}</div>`;
+    return `<div class="arena h${S.heat}">${question(S.q)}${circle(`<p class="who">${mine ? 'Tera number!' : `${nm(S.holder)} has it`}</p><p class="line">${line}</p>`)}${acts.length ? `<div class="act">${acts.join('')}</div>` : ''}</div>`;
   },
   boom() {
     const b = S.boom;
-    return `<div class="center"><h2 class="big" style="font-size:clamp(60px,19vw,150px);color:var(--yel)">Dhadaam!</h2><p style="font-size:24px;font-weight:800">${b.pid === S.me ? 'It burst on you' : `It burst on ${nm(b.pid)}`}${b.out ? `. ${b.pid === S.me ? 'You are' : 'They are'} a bhoot now.` : ''}</p>
+    return `<div class="center boomv"><h2 class="big">Dhadaam!</h2><span class="burnt">${AV[P(b.pid).av]}</span><p style="font-size:24px;font-weight:800">${b.pid === S.me ? 'It burst on you' : `It burst on ${nm(b.pid)}`}${b.out ? `. ${b.pid === S.me ? 'You are' : 'They are'} a bhoot now.` : ''}</p>
       ${pen(b.penalty)}${b.missed.length ? `<p class="dim">You could have said ${b.missed.map(esc).join(', ')}</p>` : ''}${ring()}${emoRow()}</div>`;
   },
   over() {
@@ -242,35 +295,60 @@ const screens = {
     if (S.mode === 'team') { const [a, b] = S.teamScore; head = a === b ? 'Barabari!' : a > b ? 'Blue team wins!' : 'Yellow team wins!'; }
     else { if (!ps.length) return '<div class="center"><h2 class="big">Sab chale gaye!</h2><p>Everyone has left the room.</p></div>'; const top = S.mode === 'bomb' ? ps.slice(0, 1) : ps.filter((p) => p.score === ps[0].score); head = top.length > 1 ? 'It is a tie!' : top[0].id === S.me ? 'You win!' : `${esc(top[0].name)} wins!`; }
     return `<div class="stackv"><h2 class="big" style="text-align:center;color:var(--yel)">${head}</h2>${S.mode === 'team' ? teams() : ''}
-      <ul class="rows one">${ps.map((p, i) => `<li class="r ${i ? '' : 'deep'}" style="--i:${i}"><span class="av">${AV[p.av]}</span><div><b>${esc(p.name)}</b></div><span class="pts">${p.score}</span></li>`).join('')}</ul>${emoRow()}
+      ${podium(ps)}<ul class="rows one">${(S.mode === 'team' ? ps : ps.slice(3)).map((p, i) => `<li class="r ${S.mode === 'team' ? 't' + p.team : ''}" style="--i:${i + 8}"><span class="av">${AV[p.av]}</span><div><b>${esc(p.name)}</b></div><span class="pts">${p.score}</span></li>`).join('')}</ul>${emoRow()}
       ${S.canHost ? `<div class="foot stackv"><button class="btn" data-a="start">Play again</button><button class="btn alt" data-a="lobby">Change the game</button></div>` : S.me ? '<p class="dim" style="text-align:center">Waiting for the host to start another</p>' : ''}</div>`;
   },
 };
 // The well: everyone jumps in, and the rarer the answer, the deeper they sink.
 const DEPTH = tv ? [24, 41, 59, 78] : [22, 42, 64, 87];
-const well = (rows) => `<div class="well" style="--n:${rows.length}"><div class="${rows.length > 6 ? 'many' : ''}">${TIER.map((t, i) => `<span class="mark ${i < 2 ? 'rt' : ''}" style="top:${DEPTH[i]}%">${t}</span>`).join('')}${rows.map((r, i) => {
-  const ok = !r.clash && !r.no && r.tier != null, d = ok ? DEPTH[r.tier] : 9;
-  return `<span class="dv ${ok ? '' : 'flop'} ${S.mode === 'team' ? 't' + P(r.pid).team : ''} ${r.pid === S.me ? 'me' : ''}" style="left:${((i + 0.5) / rows.length) * 100}%;top:${d}%;--t:${(0.5 + d / 40).toFixed(2)}s"><i>${AV[P(r.pid).av]}</i><small>${nm(r.pid)}</small>${tv ? `<em>${esc(r.text)}</em>` : ''}</span>`;
-}).join('')}</div></div>`;
+const depthOf = (r) => (!r.clash && !r.no && r.tier != null ? DEPTH[r.tier] : 9);
+const sink = (d) => 0.4 + d * 0.028;
+const diveSecs = (s) => (s.mode === 'ulta' || !s.result.rows.length ? 0 : +(0.9 + sink(Math.max(...s.result.rows.map(depthOf)))).toFixed(2));
+const well = (rows, T, t) => {
+  const low = Math.max(9, ...rows.map(depthOf));
+  // Each depth label goes on whichever side has more free space, so no avatar covers it.
+  const side = (i) => { const xs = rows.flatMap((r, k) => (depthOf(r) === DEPTH[i] || (t !== undefined && !i && depthOf(r) === 9) ? [(k + 0.5) / rows.length] : [])); return xs.length ? Math.min(...xs) < 1 - Math.max(...xs) : i < 2; };
+  return `<div class="well ${t === undefined ? '' : 'w' + t}"><div class="sea ${rows.length > (t === undefined ? 6 : 3) ? 'many' : ''}" style="--n:${rows.length || 1};--cam:${-Math.min(44, Math.max(0, low - 33))}%;--D:${(T / 0.8).toFixed(2)}s"><span class="wave"></span>${[12, 31, 55, 74, 90].map((x, i) => `<span class="bub" style="left:${x}%;--k:${i}"></span>`).join('')}${TIER.map((l, i) => `<span class="mark ${side(i) ? 'rt' : ''}" style="top:${DEPTH[i]}%">${l}</span>`).join('')}${rows.map((r, i) => {
+    const d = depthOf(r), ok = d !== 9;
+    return `<span class="dv ${ok ? '' : 'flop'} ${ok && r.tier === 3 ? 'gem' : ''} ${t === undefined ? '' : 't' + t} ${r.pid === S.me ? 'me' : ''}" style="left:${((i + 0.5) / rows.length) * 100}%;top:${d}%;--t:${sink(d).toFixed(2)}s"><i>${AV[P(r.pid).av]}</i><small>${nm(r.pid)}</small>${tv ? `<em>${esc(r.text)}</em><b class="late">${r.pts > 0 ? '+' : ''}${r.pts}</b>` : ''}</span>`;
+  }).join('')}</div></div>`;
+};
+// Top three on a podium. In Team Dive the whole winning team stands together.
+function podium(ps) {
+  if (S.mode === 'team') {
+    const [a, b] = S.teamScore, win = ps.filter((p) => a === b || p.team === (a > b ? 0 : 1));
+    return `<div class="podium team"><div class="pod r1"><span class="crew">${win.map((p) => `<i>${AV[p.av]}</i>`).join('')}</span>${GARLAND}<div class="blk">1</div></div></div>`;
+  }
+  const rank = (p, i) => (S.mode === 'bomb' ? i + 1 : ps.filter((x) => x.score > p.score).length + 1);
+  const pod = ps.slice(0, 3).map((p, i) => { const r = rank(p, i); return `<div class="pod r${r}"><span class="face"><i>${AV[p.av]}</i>${r === 1 ? GARLAND : ''}</span><b>${p.id === S.me ? 'You' : esc(p.name)}</b><span>${p.score} pts</span><div class="blk">${r}</div></div>`; });
+  return `<div class="podium">${[pod[1], pod[0], pod[2]].filter(Boolean).join('')}</div>`;
+}
 const pen = (p) => (p ? `<div class="note"><b>${nm(p.pid)}:</b> ${esc(p.text)}</div>` : '');
 const teams = (R) => `<div class="versus">${[0, 1].map((t) => `<div>${t ? 'Yellow' : 'Blue'} team<b>${S.teamScore[t]}</b>${R ? `+${R.gain[t]} this round` : ''}</div>`).join('')}</div>`;
 const nextBtn = () => (S.canHost ? `<div class="row">${S.phase === 'reveal' ? `<button class="btn alt" data-a="pause">${S.deadline ? 'Pause' : 'Resume'}</button>` : ''}<button class="btn alt" data-a="next">${S.phase === 'vote' ? 'Finish voting' : S.round >= S.total ? 'Final scores' : 'Next question'}</button></div>` : '');
 const ring = () => { const o = S.order.map(P).filter((p) => p.id); const rest = S.players.filter((p) => !S.order.includes(p.id)); return `<div class="ring">${[...o, ...rest].map((p) => chip(p, `${p.id === S.holder && S.phase !== 'boom' ? 'hold' : ''} ${p.lives ? '' : 'out'}`, p.lives ? ` <span class="dots" aria-label="${p.lives} lives">${'●'.repeat(p.lives)}</span>` : '')).join('')}</div>`; };
 
-let lastHtml = '';
+let lastHtml = '', scene = '';
 function render() {
   const key = dead ? 'dead' : !S ? (joined ? 'load' : 'home') : S.phase;
   let html = key === 'load' ? '<p class="load">Joining…</p>' : screens[key]();
   if (tv && S && S.phase !== 'lobby') html += `<div class="tvq">${qr(link())}${S.code}</div>`;
   if (html !== lastHtml) {
-    // Replay the entrance animation only when a new screen arrives, not on every small update.
+    // When a screen is redrawn halfway, --el moves its animations on to where they had got to.
+    const y = main.scrollTop;
+    main.style.setProperty('--el', S && phaseAt ? `${((performance.now() - phaseAt) / 1000).toFixed(2)}s` : '0s');
     main.innerHTML = html;
-    if (prev && S && prev.phase === S.phase && prev.round === S.round) main.querySelectorAll('.r,.dv').forEach((r) => { r.style.animation = 'none'; });
+    main.scrollTop = prev && S && prev.phase === S.phase && prev.round === S.round ? y : 0;
     lastHtml = html;
+    if (S?.phase === 'bomb') throwBomb();
   }
   const me = S?.me && P(S.me);
+  const mode = S ? (S.phase === 'lobby' ? S.set.mode : S.mode) : 'hatke';
+  if (scene !== mode) { scene = mode; const wide = innerWidth > innerHeight * 1.3 && (mode === 'bomb' || mode === 'ulta'); $('scene').className = wide ? 'wide' : ''; $('scene').innerHTML = wide ? `<div>${SCENE[mode]}</div>`.repeat(3) : SCENE[mode]; for (const k in SCENE) document.body.classList.toggle('m-' + k, k === mode); document.querySelector('meta[name=theme-color]').content = THEME[mode]; }
+  if (sheet && $('menu').open) { const f = document.activeElement?.dataset; $('menu').innerHTML = setSheet(); if (f?.v) $('menu').querySelector(`[data-v="${f.v}"]${f.k ? `[data-k="${f.k}"]` : ''}`)?.focus(); }
+  const early = S?.phase === 'reveal' && performance.now() - phaseAt < diveSecs(S) * 1000 - 20 ? S.result.rows.find((r) => r.pid === S.me)?.pts || 0 : 0;
   $('top').hidden = !S;
-  if (S) { $('menuBtn').textContent = S.code; $('mine').textContent = me && S.phase !== 'lobby' && S.mode !== 'bomb' ? `${me.score} pts` : ''; }
+  if (S) { $('menuBtn').textContent = S.code; $('mine').textContent = me && S.phase !== 'lobby' && S.mode !== 'bomb' ? `${me.score - early} pts` : ''; }
   const bomb = S?.phase === 'bomb';
   document.body.classList.toggle('hot', !!(bomb && S.me && S.holder === S.me));
   const show = !!me && ((S.phase === 'ask' && (!S.mine || S.mine.draft)) || (['bomb', 'get'].includes(S.phase) && me.lives > 0));
@@ -288,7 +366,7 @@ function clock() {
   if (!live) return;
   const left = Math.max(0, S.deadline - now());
   const secs = Math.ceil(left / 1000);
-  const total = S.phase === 'ask' ? S.set.secs * 1000 : 16000;
+  const total = S.phase === 'ask' ? S.set.secs * 1000 : phaseMs;
   $('bar').firstElementChild.style.transform = `scaleX(${Math.min(1, left / total)})`;
   if ($('clock').textContent !== String(secs)) {
     $('clock').textContent = secs;
@@ -306,18 +384,32 @@ function floatEmo(m) {
   const s = document.createElement('span'); s.textContent = EMO[m.e]; s.style.left = 8 + Math.random() * 76 + '%';
   const n = document.createElement('small'); n.textContent = P(m.id).name; s.append(n); $('emos').append(s); setTimeout(() => s.remove(), 2200);
 }
-const bits = []; let fxOn = false;
+const bits = []; let fxOn = false, fxAt = 0;
 function burst(cols = ['#ffc31f', '#fff1d2', '#2f8a43', '#ff6a2b', '#4a90e2']) {
-  if (matchMedia('(prefers-reduced-motion:reduce)').matches) return;
-  const c = $('fx'); c.width = innerWidth; c.height = innerHeight;
+  if (calm) return;
+  const c = $('fx'); if (!fxOn) { c.width = innerWidth; c.height = innerHeight; }
   const x = innerWidth * (0.25 + Math.random() * 0.5), y = innerHeight * (0.25 + Math.random() * 0.2);
   for (let i = 0; i < 70; i++) { const a = Math.random() * 6.3, v = 2 + Math.random() * 9; bits.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 2, l: 1, c: cols[i % cols.length], r: 3 + Math.random() * 5 }); }
   if (!fxOn) { fxOn = true; requestAnimationFrame(fx); }
 }
-function fx() {
+// The sutli bomb goes off: grey smoke, and red and white paper flying everywhere.
+function smoke() {
+  if (calm) return;
+  burst(['#c22f1c', '#fff1d2', '#2f8a43', '#ffc31f']); burst(['#c22f1c', '#fff1d2', '#e8d9b0']);
+  for (let i = 0; i < 16; i++) { const a = Math.random() * 6.3; bits.unshift({ x: innerWidth / 2, y: innerHeight * 0.4, vx: Math.cos(a) * 3.4, vy: Math.sin(a) * 2.6 - 1, l: 0.75, c: i % 2 ? '#8b8078' : '#5d5550', r: 26 + Math.random() * 30, puff: true }); }
+}
+// Moves by real time, not by frame, so a slow phone finishes at the same moment as a fast one.
+function fx(t) {
   const c = $('fx'), g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height);
-  for (let i = bits.length - 1; i >= 0; i--) { const b = bits[i]; b.x += b.vx; b.y += b.vy; b.vy += 0.22; b.vx *= 0.98; b.l -= 0.014; if (b.l <= 0) { bits.splice(i, 1); continue; } g.globalAlpha = b.l; g.fillStyle = b.c; g.fillRect(b.x, b.y, b.r, b.r); }
-  if (bits.length) requestAnimationFrame(fx); else fxOn = false;
+  const all = fxAt ? Math.max(0, t - fxAt) / 16.7 : 1, k = Math.min(all, 6); fxAt = t;
+  for (let i = bits.length - 1; i >= 0; i--) {
+    const b = bits[i];
+    b.x += b.vx * k; b.y += b.vy * k; b.vy += (b.puff ? -0.03 : 0.22) * k; b.vx *= 0.98 ** k; b.l -= (b.puff ? 0.009 : 0.014) * all;
+    if (b.l <= 0) { bits.splice(i, 1); continue; }
+    g.globalAlpha = b.l; g.fillStyle = b.c;
+    if (b.puff) { b.r += 0.9 * k; g.beginPath(); g.arc(b.x, b.y, b.r, 0, 7); g.fill(); } else g.fillRect(b.x, b.y, b.r, b.r);
+  }
+  if (bits.length) requestAnimationFrame(fx); else { fxOn = false; fxAt = 0; }
 }
 // New Year countdown, from this device's own clock. ?midnight=1 previews it.
 const preview = params.get('midnight') ? Date.now() + 13000 : 0;
@@ -349,6 +441,7 @@ const actions = {
   join: enter, code: doJoinCode,
   other() { saveMe(); room = ''; history.replaceState(null, '', '/' + location.search); render(); },
   home() { location.href = '/'; }, reload() { location.reload(); },
+  settings() { sheet = 'set'; $('menu').innerHTML = setSheet(); $('menu').showModal(); },
   menu() {
     const d = $('menu');
     d.innerHTML = `<h2>Room ${S.code}</h2><div class="stackv"><div class="codebox">${qr(link())}<p>Friends can scan this any time, even mid-game.</p></div>
@@ -380,6 +473,7 @@ const actions = {
   card() { if (S.card === 'throw') { throwing = true; render(); } else tx({ t: 'card' }); },
   throw(b) { tx({ t: 'card', id: b.dataset.id }); },
 };
+$('menu').addEventListener('close', () => { sheet = null; });
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) actions[b.dataset.a]?.(b); });
 // Keeps the phone keyboard open while tapping Send, 2x or a card.
 composer.addEventListener('pointerdown', (e) => { if (e.target !== say) e.preventDefault(); });
