@@ -18,6 +18,8 @@ A party game for up to 15 phones, with an optional TV screen. Think of an answer
 3. Everyone scans the QR code. The first phone to join is the host and starts the games.
 4. After each result, the host taps **Next question** (or **Next round**) when everyone is ready.
 
+If nobody likes a question, the host can tap **Change question** on their phone, up to 3 times a game. In Sutli Bomb, tap it before the fuse is lit.
+
 Without a TV, one phone taps **Start a new room** and shares the code.
 
 ## Run it on your computer

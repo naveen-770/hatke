@@ -42,7 +42,7 @@ function saw(k) {
   store.set('hatke-seen' + slot, seen);
 }
 
-let ws, S = null, prev = null, joined = false, dead = null, tries = 0, lastPong = 0, offset = 0, bestRtt = 1e9, dbl = false, throwing = false, sending = 0;
+let ws, S = null, prev = null, joined = false, dead = null, tries = 0, lastPong = 0, offset = 0, bestRtt = 1e9, dbl = false, throwing = false, armed = 0, sending = 0;
 let phaseAt = 0, phaseMs = 16000, flight = null, sheet = null;
 const at = {}; // when each player joined or answered, so their hop plays once
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -156,7 +156,8 @@ const keepAwake = async () => { try { if (joined && !document.hidden) await navi
 // ---------- applying state ----------
 function apply(s) {
   prev = S; S = s;
-  const fresh = !prev || prev.phase !== s.phase || prev.round !== s.round;
+  const swapped = !!prev && prev.round === s.round && s.swaps > prev.swaps;
+  const fresh = !prev || prev.phase !== s.phase || prev.round !== s.round || swapped;
   const me = s.me;
   if (fresh) { bits.length = 0; phaseAt = performance.now(); phaseMs = s.deadline ? Math.max(1000, s.deadline - now()) : 16000; flight = null; }
   for (const p of s.players) {
@@ -172,7 +173,8 @@ function apply(s) {
   if (sheet && s.phase !== 'lobby') $('menu').close();
   if (me) saw(s.q?.k);
   if (fresh) {
-    throwing = false; dbl = !!s.mine?.dbl; sending = 0;
+    throwing = false; dbl = !!s.mine?.dbl; sending = 0; armed = 0;
+    if (swapped) toast('New question!');
     if (['ask', 'get', 'lobby', 'reveal', 'boom', 'over'].includes(s.phase)) say.value = '';
     if (s.phase === 'ask') tone(520, 0.12, 'triangle', 0.12, 780);
     if (s.phase === 'reveal') revealSounds(s);
@@ -265,6 +267,8 @@ const setSheet = () => `<h2>Settings</h2><div class="set">${S.canHost ? '' : '<p
   ${S.set.mode === 'bomb' ? '' : `<div><h3>Questions</h3>${seg('rounds', [[5, '5'], [7, '7'], [10, '10']])}</div><div><h3>Time to answer</h3>${seg('secs', [[15, '15 sec'], [25, '25 sec'], [40, '40 sec']])}</div>`}
   ${S.set.mode === 'ulta' ? '' : `<div><h3>Topics</h3><div class="seg">${Object.entries(PACK).map(([k, l]) => `<button data-a="pack" data-v="${k}" aria-pressed="${S.set.packs.includes(k)}" ${S.canHost ? '' : 'disabled'}>${l}</button>`).join('')}</div></div>`}
   <div><h3>Penalty for the round's loser</h3>${seg('penalty', [['off', 'None'], ['dare', 'Dare'], ['sip', 'Sip or paani']])}</div><button class="btn" data-a="close">Done</button></div>`;
+// Host only. It takes two taps, so nobody changes a question by accident.
+const swapBtn = () => (S.me && S.canHost && S.swapsLeft > 0 ? `<button class="btn alt" data-a="swap">${armed ? 'Tap again to change it' : `Change question (${S.swapsLeft} left)`}</button>` : '');
 const screens = {
   home() {
     const screen = big() ? `<div class="astv"><button class="btn" data-a="tv">${room ? `Show room ${room} on this screen` : 'Use this as the TV screen'}</button><p>For a laptop or TV. It only shows the game: everyone plays on their phone.</p></div><p class="or">or play on this device</p>` : '';
@@ -301,6 +305,7 @@ const screens = {
     const m = S.mine;
     const done = S.players.filter((p) => p.done).length;
     return `<div class="stackv askv">${question(S.q, last ? 'Final question: triple points' : `Question ${S.round} of ${S.total}`)}
+      ${swapBtn()}
       ${m?.checking ? `<div class="said ai" role="status"><p>AI is checking<i></i><i></i><i></i></p><b>${esc(m.text)}</b></div>`
     : m?.draft ? `<div class="said try"><p>${m.why ? `AI says no: ${esc(m.why)}` : 'Not on our list. Check it, or type another:'}</p><b>${esc(m.text)}</b><div class="row"><button data-a="retry">Try again</button><button data-a="keep">${S.players.filter((p) => p.on).length > 1 ? 'Ask friends to vote' : 'Skip this one'}</button></div></div>`
     : m ? `<div class="said"><p>${m.unknown ? 'Your friends will vote on this' : `${m.ai ? 'AI says yes! ' : ''}Locked in${m.dbl ? ' with 2x' : ''}`}</p><b>${esc(m.name || m.text)}</b></div>` : ''}
@@ -335,7 +340,7 @@ const screens = {
     return `<div class="center"><h2 class="big">Bhoot mode</h2><p>${nm(S.picker)} is out, so they pick the next category.</p>${ring()}</div>`;
   },
   get() {
-    return `<div class="arena">${question(S.q, 'Get ready')}${circle(`<p class="who">${nm(S.holder)} ${S.holder === S.me ? 'start' : 'starts'}</p>`)}</div>`;
+    return `<div class="arena">${question(S.q, 'Get ready')}${circle(`<p class="who">${nm(S.holder)} ${S.holder === S.me ? 'start' : 'starts'}</p>`)}${swapBtn()}</div>`;
   },
   bomb() {
     const mine = S.holder === S.me, l = S.last, meP = P(S.me), ghost = S.me && !meP.lives;
@@ -426,7 +431,7 @@ function render() {
   if (tv && S && !(document.fullscreenElement && running())) html += '<button class="btn tvfull" data-a="full">Full screen with sound</button>';
   if (tv && S && S.phase !== 'lobby') html += `<div class="tvq">${qr(link())}${S.code}</div>`;
   if (html !== lastHtml && !press) {
-    drawn = { p: S?.phase, r: S?.round };
+    drawn = { p: S?.phase, r: S?.round, v: S?.swaps };
     // When a screen is redrawn halfway, --el moves its animations on to where they had got to.
     const y = main.scrollTop;
     main.style.setProperty('--el', S && phaseAt ? `${((performance.now() - phaseAt) / 1000).toFixed(2)}s` : '0s');
@@ -588,8 +593,13 @@ const actions = {
   start() { tx({ t: 'start' }); }, lobby() { $('menu').close(); tx({ t: 'lobby' }); },
   next() { tx({ t: 'next', ...drawn }); },
   vote(b) { tx({ t: 'vote', r: drawn.r, id: b.dataset.id, d: +b.dataset.d }); },
-  retry() { say.focus(); say.select(); }, keep() { tx({ t: 'keep', r: S.round, dbl }); },
-  sure() { if (S.warn) tx({ t: 'answer', r: S.round, text: S.warn, sure: true }); },
+  retry() { say.focus(); say.select(); }, keep() { tx({ t: 'keep', r: S.round, v: S.swaps, dbl }); },
+  swap() {
+    if (armed) { clearTimeout(armed); armed = 0; tx({ t: 'swap', r: drawn.r, v: drawn.v }); }
+    else armed = setTimeout(() => { armed = 0; render(); }, 3000);
+    render();
+  },
+  sure() { if (S.warn) tx({ t: 'answer', r: S.round, v: S.swaps, text: S.warn, sure: true }); },
   cat(b) { tx({ t: 'cat', i: +b.dataset.i }); },
   emo(b) { tx({ t: 'emo', e: +b.dataset.i }); },
   dbl() { dbl = !dbl; if (dbl) toast('2x: right if yours is the rarest, minus 50 if not.'); $('dbl').setAttribute('aria-pressed', dbl); },
@@ -610,7 +620,7 @@ composer.addEventListener('submit', (e) => {
   if (!text || !S || Date.now() - sending < 350) return;
   if (S.phase === 'get' || (S.phase === 'bomb' && S.holder !== S.me)) return toast('Wait for the bomb!');
   sending = Date.now();
-  tx({ t: 'answer', r: S.round, text, dbl });
+  tx({ t: 'answer', r: S.round, v: S.swaps, text, dbl });
 });
 main.addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; if (e.target.id === 'code') doJoinCode(); if (e.target.id === 'name' && room) enter(); });
 
