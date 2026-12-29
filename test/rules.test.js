@@ -14,7 +14,7 @@ const party = (mode, n = 3, seen = '') => {
   g.advance(Date.now());
   return { g, ids };
 };
-const junk = (g) => (g.q.letter || '') + 'zxqzxqzxq';
+const junk = () => 'zxqzxqzxq';
 const say = (g, id, text, more) => g.act(id, { t: 'answer', r: g.s.g.round, text, ...more });
 
 test('an unknown answer can be changed, and does not end the round', () => {
@@ -76,4 +76,15 @@ test('a new room avoids questions the phones have already played', () => {
     }
   }
   const { g } = party('hatke', 2, 'BAD!'); assert.equal(g.s.used.length, 1);
+});
+
+test('no question asks for a starting letter, and a room saved with one still works', () => {
+  for (const mode of ['hatke', 'bomb', 'team']) {
+    const { g } = party(mode);
+    for (let i = 0; i < 300; i++) assert.ok(!g.question(mode).id.includes('#'));
+  }
+  const { g } = party('hatke');
+  const id = g.question('hatke').id;
+  g.s.g.qid = id + '#k';
+  assert.equal(g.q.id, id);
 });

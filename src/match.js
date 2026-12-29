@@ -84,27 +84,6 @@ export function shortId(id) {
   return (h >>> 0).toString(36).padStart(7, '0').slice(-5);
 }
 
-export const startsWith = (name, letter) => clean(name)[0] === letter;
-
-// "Name a cricketer starting with K": every big category also yields harder letter rounds.
-export function letterRounds(bank) {
-  const skip = /every day|midnight|road|kitchen|wedding|memory|chakna|bar$|dialogue|proverb|excuse|superstition|bathroom|insult|capital/;
-  const out = [];
-  for (const base of bank) {
-    if (skip.test(base.q)) continue;
-    const by = {};
-    for (const a of base.answers) {
-      const c = clean(a.name)[0];
-      if (/[a-z]/.test(c || '')) (by[c] ||= []).push(a);
-    }
-    for (const [c, answers] of Object.entries(by)) {
-      if (answers.length < 9) continue;
-      out.push({ id: base.q + '#' + c, pack: base.pack, q: base.q, letter: c, answers });
-    }
-  }
-  return out;
-}
-
 export function matchAnswer(question, text) {
   const f = fold(text);
   if (!f) return null;

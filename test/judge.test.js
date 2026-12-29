@@ -13,7 +13,7 @@ const party = (mode, n = 3) => {
   if (mode === 'bomb') g.advance(Date.now());
   return { g, ids };
 };
-const junk = (g, x = '') => (g.q.letter || '') + 'zxqzxqzxq' + x;
+const junk = (g, x = '') => 'zxqzxqzxq' + x;
 const say = (g, id, text, more) => g.act(id, { t: 'answer', r: g.s.g.round, text, ...more });
 const yes = (name, tier = 3) => ({ ok: true, tier, name, why: '' }), no = { ok: false, why: 'Not a film' };
 
@@ -69,12 +69,12 @@ test('an old verdict never touches a newer answer, and checks run out', () => {
 });
 test('the same answer spelled two ways clashes, and team mates cannot repeat', () => {
   const { g, ids } = party('hatke');
-  say(g, ids[0], junk(g)); say(g, ids[1], (g.q.letter || '') + 'wvkwvkwvk');
+  say(g, ids[0], junk(g)); say(g, ids[1], 'wvkwvkwvk');
   g.jobs.splice(0).forEach((j, i) => g.verdict(j, yes(i ? 'Sil Batta' : 'sil-batta')));
   g.advance(Date.now());
   assert.ok(g.s.g.result.rows.filter((r) => r.clash).length === 2);
   const t = party('team', 4), [x, y] = t.ids.filter((id) => t.g.s.players[id].team === 0);
-  say(t.g, x, junk(t.g)); say(t.g, y, (t.g.q.letter || '') + 'wvkwvkwvk');
+  say(t.g, x, junk(t.g)); say(t.g, y, 'wvkwvkwvk');
   const [j, k] = t.g.jobs.splice(0);
   t.g.verdict(j, yes('Sil Batta'));
   assert.match(t.g.verdict(k, yes('Sil batta')).toast, /already said/);
@@ -91,7 +91,7 @@ test('bomb: moves on at once, yes pays, no brings it straight back', () => {
   assert.equal(g.s.players[a].score, 70);
   assert.ok(G.cards[a]);
   const b = G.holder;
-  assert.ok(say(g, b, 'zebra').bad || g.q.letter, 'already said');
+  assert.ok(say(g, b, 'zebra').bad, 'already said');
   g.jobs.length = 0;
   say(g, b, junk(g, 'other'));
   g.verdict(g.jobs.pop(), no);

@@ -56,7 +56,7 @@ function evening(chaos) {
         for (const id of [null, ...g.ids()]) { const v = g.view(id); JSON.stringify(v); if (id) assert.ok(!('fuse' in v)); if (['ask', 'vote', 'reveal', 'get', 'bomb', 'boom'].includes(v.phase)) assert.ok(v.q.text); if (v.phase === 'bomb') assert.ok(v.players.some((p) => p.id === v.holder && p.lives > 0), 'the bomb is with someone who is in'); }
         for (const id of [...g.online]) {
           if (s.phase === 'ask' && clock >= plan[id] && (!s.g.answers[id] || s.g.answers[id].draft)) {
-            const q = g.q, m = { t: 'answer', r: s.g.round, dbl: chance(0.1), text: chance(0.12) || !q.answers.length ? pick(['chai', 'goa', '7', (q.letter || '') + 'zzxq' + id]) : pick(q.answers).name };
+            const q = g.q, m = { t: 'answer', r: s.g.round, dbl: chance(0.1), text: chance(0.12) || !q.answers.length ? pick(['chai', 'goa', '7', 'zzxq' + id]) : pick(q.answers).name };
             if (s.g.answers[id]?.draft) act(id, { t: 'keep', r: s.g.round }); else act(id, m);
             if (chaos && chance(0.2)) act(id, m); // impatient double tap
             plan[id] = clock + 3000;
@@ -115,7 +115,7 @@ test('a second tap on "Finish voting" does not skip the results', () => {
   const g = new Game(Game.fresh('TAPS'));
   const ids = [0, 1, 2].map((i) => { const { pid } = g.join({ token: 'token-00' + i, name: 'P' + i }); g.online.add(pid); return pid; });
   g.act(ids[0], { t: 'start' }); g.advance(Date.now());
-  g.act(ids[1], { t: 'answer', r: 1, text: (g.q.letter || '') + 'zxqzxq' }); g.act(ids[1], { t: 'keep', r: 1 });
+  g.act(ids[1], { t: 'answer', r: 1, text: 'zxqzxq' }); g.act(ids[1], { t: 'keep', r: 1 });
   g.advance(Date.now());
   assert.equal(g.s.phase, 'vote');
   g.act(ids[0], { t: 'next', r: 1, p: 'vote' }); g.act(ids[0], { t: 'next', r: 1, p: 'vote' });

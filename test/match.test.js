@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { parseBank, letterRounds, matchAnswer, cluster, sameAnswer, fold } from '../src/match.js';
+import { parseBank, matchAnswer, cluster, sameAnswer, fold } from '../src/match.js';
 
 const bank = parseBank(fs.readFileSync(new URL('../src/bank.txt', import.meta.url), 'utf8'));
 const get = (s) => bank.find((b) => b.q.includes(s));
@@ -42,7 +42,6 @@ test('ulta grouping', () => {
   assert.ok(sameAnswer('😂', '😂') && !sameAnswer('😂', '🔥'));
 });
 test('size', () => {
-  const l = letterRounds(bank);
-  console.log('categories', bank.length, 'answers', bank.reduce((n, b) => n + b.answers.length, 0), 'letter rounds', l.length, fold('Dilwaale'));
-  assert.ok(l.length > 60);
+  console.log('categories', bank.length, 'answers', bank.reduce((n, b) => n + b.answers.length, 0));
+  assert.ok(bank.length > 90);
 });

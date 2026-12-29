@@ -1,13 +1,13 @@
 // Simulated party. node test/stress.js --url http://localhost:8799 --rooms 1 --players 15 --mode bomb --secs 50 --flaky
 import fs from 'node:fs';
 import WebSocket from 'ws';
-import { parseBank, letterRounds } from '../src/match.js';
+import { parseBank } from '../src/match.js';
 
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : process.argv[i + 1]?.startsWith('--') || process.argv[i + 1] === undefined ? true : process.argv[i + 1]; };
 const URL_ = arg('url', 'http://localhost:8799'), ROOMS = +arg('rooms', 1), N = +arg('players', 15), MODE = arg('mode', 'hatke'), SECS = +arg('secs', 50), FLAKY = !!arg('flaky', false);
 const GIVEN = arg('room', null);
 const bank = parseBank(fs.readFileSync(new URL('../src/bank.txt', import.meta.url), 'utf8'));
-const find = new Map(bank.map((q) => [q.q, q])), letters = new Map(letterRounds(bank).map((q) => [q.id, q]));
+const find = new Map(bank.map((q) => [q.q, q]));
 const pick = (a) => a[Math.floor(Math.random() * a.length)], wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const rtt = [], spread = [], skew = [], problems = [], stats = { states: 0, bytes: 0, games: 0, rounds: 0, drops: 0, rejoined: 0, booms: 0, votes: 0, busted: 0, phases: {} };
 let stop = false;
@@ -50,7 +50,7 @@ class Bot {
   once(s) { if (s.phase === 'ask') stats.rounds++; if (s.phase === 'boom') stats.booms++; if (s.phase === 'over') stats.games++; if (s.phase === 'vote') stats.votes++; }
   word(s) {
     if (Math.random() < 0.12) return 'zxq' + Math.random().toString(36).slice(2, 8);
-    const q = s.q.letter ? letters.get(s.q.text + '#' + s.q.letter) : find.get(s.q.text);
+    const q = find.get(s.q.text);
     return q ? pick(q.answers).name : pick(['chai', 'tea', 'biryani', 'goa', '7']);
   }
   async play(s) {

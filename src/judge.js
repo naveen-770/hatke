@@ -24,7 +24,7 @@ export function parseVerdict(raw, typed) {
 
 export function messages(q, typed) {
   const some = (t, n) => q.answers.filter((a) => a.tier === t).slice(0, n).map((a) => a.name).join(', ');
-  const user = { question: q.q + (q.letter ? `, starting with the letter ${q.letter.toUpperCase()}` : ''), examples_rarity_1: some(0, 4), examples_rarity_3: some(2, 4), examples_rarity_4: some(3, 4), answer: typed };
+  const user = { question: q.q, examples_rarity_1: some(0, 4), examples_rarity_3: some(2, 4), examples_rarity_4: some(3, 4), answer: typed };
   return [{ role: 'system', content: SYSTEM }, { role: 'user', content: JSON.stringify(user) }];
 }
 

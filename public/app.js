@@ -192,7 +192,7 @@ function throwBomb() {
   const dx = (a.x - b.x) * w, dy = (a.y - b.y) * w;
   el.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: `translate(${dx / 2}px,${dy / 2 - 70}px) scale(1.5) rotate(200deg)`, offset: 0.5 }, { transform: 'none' }], { duration: 430, easing: 'ease-in-out' }).currentTime = t;
 }
-const question = (q, small = '') => `<div class="q">${small ? `<small>${small}</small>` : ''}<h2>${esc(q.text)}</h2>${q.letter ? `<div class="letter" aria-label="starting with ${q.letter}">${q.letter.toUpperCase()} se</div>` : ''}</div>`;
+const question = (q, small = '') => `<div class="q">${small ? `<small>${small}</small>` : ''}<h2>${esc(q.text)}</h2></div>`;
 const qr = (text) => { const q = qrcode(0, 'M'); q.addData(text); q.make(); const n = q.getModuleCount(); let d = ''; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`; return `<svg viewBox="-1 -1 ${n + 2} ${n + 2}" role="img" aria-label="QR code to join" shape-rendering="crispEdges"><path d="M-1-1h${n + 2}v${n + 2}h-${n + 2}z" fill="#fff"/><path d="${d}" fill="#1c0206"/></svg>`; };
 const link = () => `${location.origin}/${room}`;
 const emoRow = () => (S.me ? `<div class="emo">${EMO.map((e, i) => `<button data-a="emo" data-i="${i}" aria-label="React ${e}">${e}</button>`).join('')}</div>` : '');
@@ -282,7 +282,7 @@ const screens = {
       ${tv ? standings() : ''}<div class="late stackv notes">${tv ? R.rows.filter((r) => r.why).map((r) => `<div class="note"><b>AI said no to ${esc(r.text)}:</b> ${esc(r.why)}</div>`).join('') : ''}${pen(R.penalty)}${R.missed?.length ? `<div class="note"><b>Hatke answers you missed</b><br>${R.missed.map(esc).join(', ')}</div>` : ''}${emoRow()}</div>${nextBtn()}</div>`;
   },
   pick() {
-    if (S.picker === S.me) return `<div class="stackv"><h2 class="big" style="text-align:center">Bhoot ji, pick one</h2>${S.options.map((o, i) => `<button class="btn" data-a="cat" data-i="${i}">${esc(o.text)}${o.letter ? `, ${o.letter.toUpperCase()} se` : ''}</button>`).join('')}</div>`;
+    if (S.picker === S.me) return `<div class="stackv"><h2 class="big" style="text-align:center">Bhoot ji, pick one</h2>${S.options.map((o, i) => `<button class="btn" data-a="cat" data-i="${i}">${esc(o.text)}</button>`).join('')}</div>`;
     return `<div class="center"><h2 class="big">Bhoot mode</h2><p>${nm(S.picker)} is out, so they pick the next category.</p>${ring()}</div>`;
   },
   get() {

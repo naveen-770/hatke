@@ -1,6 +1,6 @@
 import BANK_TEXT from './bank.txt';
 import ULTA_TEXT from './ulta.txt';
-import { parseBank, letterRounds, matchAnswer, sameAnswer, cluster, startsWith, shortId, clean, POINTS } from './match.js';
+import { parseBank, matchAnswer, sameAnswer, cluster, shortId, clean, POINTS } from './match.js';
 
 export const MAX_PLAYERS = 15;
 export const PACKS = ['bolly', 'cricket', 'khana', 'jagah', 'itihas', 'ghar', 'world'];
@@ -13,11 +13,11 @@ const MAX_USED = 1200;
 const CHECKS = { hatke: 4, team: 4, bomb: 3 }; // AI checks one player can use on one question
 
 const BANK = parseBank(BANK_TEXT);
-const LETTER = letterRounds(BANK);
 const ULTA = ULTA_TEXT.split(/\r?\n/).filter(Boolean).map((q) => ({ id: 'u:' + q, q, pack: 'ulta', answers: [] }));
-const ALL = [...BANK, ...LETTER, ...ULTA];
+const ALL = [...BANK, ...ULTA];
 for (const q of ALL) { q.k = shortId(q.id); q.topic = shortId(q.q); }
 const BY_ID = new Map(ALL.map((q) => [q.id, q]));
+const byId = (id) => BY_ID.get(id) || BY_ID.get(String(id).split('#')[0]); // rooms saved before letter rounds were removed
 
 const DARES = [
   'Do your best Shah Rukh pose until the next round.', 'Speak only in film dialogues for one round.', 'Let the group pick your next WhatsApp status.',
@@ -209,9 +209,8 @@ export class Game {
     if (mode === 'ulta') pool = ULTA;
     else {
       const inPack = (q) => s.set.packs.includes(q.pack);
-      const letters = Math.random() < 0.28;
-      pool = (letters ? LETTER : BANK).filter(inPack);
-      if (mode === 'bomb') pool = pool.filter((q) => q.answers.length >= (letters ? 14 : 30));
+      pool = BANK.filter(inPack);
+      if (mode === 'bomb') pool = pool.filter((q) => q.answers.length >= 30);
       const asked = s.g?.asked || [];
       const freshBase = pool.filter((q) => !asked.includes(q.q));
       if (freshBase.length) pool = freshBase;
@@ -231,7 +230,7 @@ export class Game {
     s.recent = [...(s.recent || []).filter((k) => k !== q.topic), q.topic].slice(-40);
     s.g.asked.push(q.q);
   }
-  get q() { return BY_ID.get(this.s.g.qid); }
+  get q() { return byId(this.s.g.qid); }
 
   // ---------- starting ----------
   start() {
@@ -323,14 +322,6 @@ export class Game {
     s.g.latest = s.deadline + 10000;
   }
 
-  lookup(q, t) {
-    if (q.letter && !startsWith(t, q.letter)) {
-      const whole = matchAnswer(q, t);
-      return whole ? { a: whole } : { wrongLetter: true };
-    }
-    return { a: matchAnswer(q, t) };
-  }
-
   answer(pid, m, now) {
     const s = this.s;
     const g = s.g;
@@ -341,9 +332,8 @@ export class Game {
     if (old && !old.draft) return { toast: 'Your answer is locked.', bad: true };
     const ans = { text: t };
     if (g.mode !== 'ulta') {
-      const r = this.lookup(this.q, t);
-      if (r.wrongLetter) return { toast: `It has to start with ${this.q.letter.toUpperCase()}.`, bad: true };
-      if (r.a) { ans.name = r.a.name; ans.tier = r.a.tier; } else { ans.unknown = true; ans.draft = true; }
+      const a = matchAnswer(this.q, t);
+      if (a) { ans.name = a.name; ans.tier = a.tier; } else { ans.unknown = true; ans.draft = true; }
       if (g.mode === 'team') {
         const mate = this.mateSaid(pid, ans);
         if (mate) return { toast: `${s.players[mate].name} already said that. Try another.`, bad: true };
@@ -539,9 +529,7 @@ export class Game {
     if (s.phase !== 'bomb' || g.holder !== pid) return { toast: 'Wait for the bomb!', bad: true };
     const t = text(m.text, MAX_TEXT);
     if (clean(t).length < 2) return { toast: 'Type a real answer!', bad: true };
-    const r = this.lookup(this.q, t);
-    if (r.wrongLetter) return { toast: `Must start with ${this.q.letter.toUpperCase()}!`, bad: true };
-    const name = r.a?.name;
+    const a = matchAnswer(this.q, t), name = a?.name;
     if (g.said.some((x) => (name && !x.ai ? x.name === name : (!x.known || x.ai) && sameAnswer(x.name, name || t)))) return { toast: 'Already said!', bad: true };
     if (!name && g.rejected.some((x) => sameAnswer(x, t))) return { toast: 'They called jhooth on that one!', bad: true };
     const sure = m.sure || (g.warn?.turn === g.turn && sameAnswer(g.warn.text, t));
@@ -559,10 +547,10 @@ export class Game {
       g.warn = { turn: g.turn, text: t };
       return { changed: true };
     }
-    g.said.push({ pid, name: name || t, known: !!name, tier: r.a?.tier ?? null });
-    g.last = { pid, name: name || t, known: !!name, tier: r.a?.tier ?? null, no: [] };
-    s.players[pid].score += name ? POINTS[r.a.tier] : 10;
-    const toast = this.prize(pid, r.a?.tier, g.last);
+    g.said.push({ pid, name: name || t, known: !!name, tier: a?.tier ?? null });
+    g.last = { pid, name: name || t, known: !!name, tier: a?.tier ?? null, no: [] };
+    s.players[pid].score += name ? POINTS[a.tier] : 10;
+    const toast = this.prize(pid, a?.tier, g.last);
     this.pass(this.nextAlive(pid), now);
     return { changed: true, toast };
   }
@@ -673,7 +661,7 @@ export class Game {
     if (!g) return out;
     out.mode = g.mode; out.round = g.round; out.total = g.total;
     const q = g.qid && this.q;
-    if (q && !['intro', 'pick'].includes(s.phase)) out.q = { text: q.q, letter: q.letter || null, pack: q.pack, k: q.k };
+    if (q && !['intro', 'pick'].includes(s.phase)) out.q = { text: q.q, pack: q.pack, k: q.k };
     if (g.mode === 'bomb') {
       Object.assign(out, { holder: g.holder, order: g.order, dir: g.dir, max: g.max });
       if (pid) out.card = g.cards[pid] || null;
@@ -683,7 +671,7 @@ export class Game {
         last: g.last && { ...g.last, no: g.last.no.length, mine: g.last.no.includes(pid), need: Math.max(1, Math.ceil(this.here().filter((id) => id !== g.last.pid).length / 2)) },
       });
       if (s.phase === 'boom') out.boom = g.boom;
-      if (s.phase === 'pick') { out.picker = g.picker; out.options = g.options.map((id) => { const x = BY_ID.get(id); return { text: x.q, letter: x.letter || null }; }); }
+      if (s.phase === 'pick') { out.picker = g.picker; out.options = g.options.map((id) => { return { text: byId(id).q }; }); }
       if (s.phase === 'over') out.winner = g.winner;
       return out;
     }
