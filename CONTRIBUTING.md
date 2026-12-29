@@ -83,7 +83,7 @@ One prompt per line. Pick things where friends could guess the same answer, like
 - Don't repeat a question that is already there.
 - Don't add "starting with this letter" questions. We removed those on purpose.
 
-You don't need to list every spelling: small mistakes are matched automatically.
+You don't need to list every spelling: small mistakes are matched automatically ("chaai" is "chai"). In Ulta Hatke, simple plurals match too ("momos" is "momo"). For different words that mean the same there, like "chai" and "tea", add them to the `SAME` list in `src/match.js`.
 
 ## 4. Test
 
@@ -100,6 +100,7 @@ It checks the rules and the answer lists, and plays hundreds of full games. It n
 | `test/match.test.js`, `test/human.test.js` | Answers the way people really type them |
 | `test/rules.test.js` | Exact rules |
 | `test/judge.test.js` | The AI judge, using a stand-in instead of the real AI |
+| `test/music.test.js` | How the thinking music follows the timer |
 | `test/evening.test.js`, `test/sim.test.js` | Whole evenings, with people leaving and rejoining |
 
 If you changed connections or timers, also simulate a party. Keep `npm run dev` running and use a second terminal:
@@ -111,6 +112,13 @@ npm run stress -- --players 15 --mode bomb --flaky
 The modes are `hatke`, `bomb`, `ulta` and `team`. `--flaky` drops connections at random. Look for `"problemCount":0` at the end. These rooms never use the AI, so they don't eat into the free allowance.
 
 If you changed how something looks, check it on a phone-sized window and on the TV page.
+
+**If you changed the TV, the sounds or a game's flow,** play a round with the TV page and two or three phone tabs open:
+
+- Click the TV page once, because browsers block sound until then. The phones should go quiet.
+- Refresh a phone and the TV in the middle of a question. Both should come back to the same place.
+- In Sutli Bomb, use a card as the first move of a round.
+- Keep the browser console open and look for errors. `npm run stress` only tests the server, so it can't see a broken screen.
 
 ## 5. Send your change
 
@@ -130,6 +138,9 @@ If your copy is old, get the latest first. New questions are added often.
 
 ## Good to know
 
+- **The TV is only a screen.** It is never a player.
+- **Results wait for the host.** Please don't add a timer that moves on by itself.
+- **No audio files.** Every sound is made in `public/sound.js`, so there is nothing to download and no copyright problem. No film songs, please.
 - **Pushing does not update the live game.** The owner publishes it with `npm run deploy`.
 - **Your own copy online:** `npx wrangler login`, then `npm run deploy`. It goes to your Cloudflare account, not the live game.
 - **No secrets in the repo.** The project needs no keys, so never commit any.

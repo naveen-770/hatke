@@ -44,6 +44,8 @@ There is no separate database and there are no secret keys. The AI is reached th
 
 - **A phone locks or loses signal:** it reconnects by itself. A random token saved on the phone gives it back the same player and score.
 - **Results stay up:** after each question or blast the room has no timer and waits for the host's `next`.
+- **A phone is locked when Sutli Bomb starts:** its player, or a late friend, still gets in with full lives until the first bomb bursts. After that, newcomers join as a bhoot.
+- **An answer is refused near the end:** the timer goes back up to 8 seconds so the player can try again, but a question never runs more than 10 seconds over.
 - **The host disappears:** anyone can press the host buttons until the host is back.
 - **Cheating:** `view()` in `game.js` builds a separate view for each player. It never includes other players' answers while a question is open (teammates excepted) or when the bomb will burst.
 - **Echo from many phones:** while a TV with its sound on is connected, the room sends `loud: true` and the phones stay quiet, except for a beep on your bomb turn or a rejected answer. If the TV goes away, the phones make the sounds again.
@@ -158,6 +160,18 @@ When this was written, Cloudflare's free plan gave 10,000 "neurons" (its unit of
 ### Changing the model or the prompt
 
 Both are at the top of `src/judge.js`. To use another provider, pass `Judge` any object with the same `run(model, options)` method. Keep one rule: when in doubt, return `null`, and the friends' vote takes over.
+
+## Sound
+
+Every sound is made in code by `public/sound.js`; there are no audio files.
+
+- **The TV plays the sounds.** It tells the room with `snd` once its sound is on, and the room sends `loud` to the phones so they stay quiet. A browser only allows sound after a click, so until someone clicks the TV page the phones keep playing their own sounds.
+- **Volume** is set on the TV and remembered in that browser. A limiter keeps many sounds at once from distorting.
+- **Thinking music** asks `pace()` how rushed to be before every note. It speeds up over the last 10 seconds, eases back down if the timer is extended, and holds steady once everyone has answered.
+- **Reactions** each have a sound on the TV. When three people (two in a small room) send the same one within 2.5 seconds, it becomes an emoji storm.
+- **Players** each get their own short tune for joining and locking in an answer.
+
+To add a sound, write a function in `kit()` and call it from `public/app.js` with `play('name')`, which only plays on the TV.
 
 ## Remembering played questions
 
