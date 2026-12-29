@@ -115,7 +115,7 @@ function connect() {
   const sock = ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/${room}`);
   const slow = setTimeout(() => sock.readyState === 0 && sock.close(), 7000);
   sock.onopen = () => {
-    clearTimeout(slow); lastPong = Date.now();
+    clearTimeout(slow); lastPong = Date.now(); typed = '';
     sock.send(JSON.stringify(tv ? { t: 'join', tv: true, snd: running() } : { t: 'join', token, name: myName, av: myAv, seen }));
     bestRtt = 1e9;
     for (let i = 0; i < 4; i++) setTimeout(() => sock.readyState === 1 && sock.send(JSON.stringify({ t: 'sync', c: Date.now() })), i * 250);
@@ -469,7 +469,19 @@ function render() {
   say.placeholder = bomb ? (S.holder === S.me ? 'Jaldi!' : 'Keep one ready') : S?.phase === 'get' ? 'Think of one' : 'Type your answer';
   if (!show && document.activeElement === say) say.blur();
   clock();
+  typingSoon(); // the bomb may have just landed on someone who had a word ready
 }
+
+// What is typed but not sent also goes to the room, which sends it for you if time runs out.
+let typed = '', typingT = 0;
+function typingNow() {
+  typingT = 0;
+  if (!S?.me || composer.hidden || ws?.readyState !== 1 || !(S.phase === 'ask' || (S.phase === 'bomb' && S.holder === S.me))) return;
+  const msg = JSON.stringify({ t: 'typing', r: S.round, v: S.swaps, turn: S.turn, text: say.value.trim(), dbl });
+  if (msg !== typed) ws.send(typed = msg);
+}
+const typingSoon = () => { typingT ||= setTimeout(typingNow, 200); };
+say.addEventListener('input', typingSoon);
 
 function clock() {
   const live = S?.deadline && ['ask', 'vote', 'reveal', 'pick'].includes(S.phase);
@@ -605,7 +617,7 @@ const actions = {
   sure() { if (S.warn) tx({ t: 'answer', r: S.round, v: S.swaps, text: S.warn, sure: true }); },
   cat(b) { tx({ t: 'cat', i: +b.dataset.i }); },
   emo(b) { tx({ t: 'emo', e: +b.dataset.i }); },
-  dbl() { dbl = !dbl; if (dbl) toast('2x: right if yours is the rarest, minus 50 if not.'); $('dbl').setAttribute('aria-pressed', dbl); },
+  dbl() { dbl = !dbl; if (dbl) toast('2x: right if yours is the rarest, minus 50 if not.'); $('dbl').setAttribute('aria-pressed', dbl); typingSoon(); },
   jhooth() { tx({ t: 'jhooth' }); }, phoonk() { tx({ t: 'phoonk' }); },
   card() { if (S.card === 'throw') { throwing = true; render(); } else tx({ t: 'card' }); },
   throw(b) { tx({ t: 'card', id: b.dataset.id }); },
