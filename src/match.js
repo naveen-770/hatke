@@ -19,7 +19,7 @@ export function fold(s) {
     .replace(/ph/g, 'f').replace(/w/g, 'v').replace(/z/g, 'j').replace(/x/g, 'ks')
     .replace(/ck/g, 'k').replace(/q/g, 'k').replace(/c(?!h)/g, 'k')
     .replace(/([bdgjkpt])h/g, '$1').replace(/chh/g, 'ch').replace(/sh/g, 's')
-    .replace(/ee|ea|ie|ey|ei/g, 'i').replace(/oo|ou/g, 'u').replace(/ai|ay/g, 'e').replace(/y/g, 'i')
+    .replace(/a{2,}[iy]+|a[iy]{2,}/g, 'ai').replace(/ee|ea|ie|ey|ei/g, 'i').replace(/oo|ou/g, 'u').replace(/ai|ay/g, 'e').replace(/y/g, 'i')
     .replace(/(.)\1+/g, '$1').replace(/([aeiou])h(?![aeiou])/g, '$1');
 }
 
@@ -112,13 +112,13 @@ export function matchAnswer(question, text) {
 }
 
 const SAME = [
-  ['chai', 'tea'], ['whisky', 'whiskey'], ['biryani', 'briyani'], ['phone', 'mobile', 'my phone'],
+  ['chai', 'tea', 'cha'], ['nahi', 'nahin'], ['whisky', 'whiskey'], ['biryani', 'briyani'], ['phone', 'mobile', 'my phone'],
   ['hello', 'helo', 'hallo'], ['haan', 'haan bol', 'bol'], ['ddlj', 'dilwale dulhania le jayenge'], ['bangalore', 'bengaluru', 'blr'],
   ['mumbai', 'bombay'], ['delhi', 'new delhi'], ['peanuts', 'moongfali', 'masala peanuts'], ['csk', 'chennai super kings', 'chennai'],
   ['mi', 'mumbai indians'], ['rcb', 'royal challengers bangalore', 'royal challengers bengaluru'], ['kkr', 'kolkata knight riders'],
-  ['sachin', 'sachin tendulkar', 'tendulkar'], ['virat', 'virat kohli', 'kohli'], ['srk', 'shah rukh khan', 'shahrukh khan'],
+  ['sachin', 'sachin tendulkar', 'tendulkar'], ['virat', 'virat kohli', 'kohli'], ['srk', 'shah rukh khan', 'shahrukh khan', 'shahrukh', 'shah rukh'],
   ['modi', 'narendra modi'], ['gandhi', 'mahatma gandhi', 'gandhiji'], ['pani puri', 'golgappa', 'puchka'], ['winter', 'winters', 'sardi'], ['summer', 'garmi'],
-  ['monsoon', 'rainy', 'rainy season', 'rain', 'baarish'], ['maths', 'math', 'mathematics'], ['mom', 'mummy', 'mother', 'maa', 'mumma'], ['dad', 'papa', 'father'],
+  ['monsoon', 'rainy', 'rainy season', 'rain', 'baarish'], ['maths', 'math', 'mathematics'], ['mom', 'mummy', 'mother', 'maa', 'mumma', 'mommy'], ['dad', 'papa', 'father'],
   ['instagram', 'insta'], ['cheese', 'extra cheese'], ['egg', 'eggs', 'anda'], ['traffic', 'traffic tha', 'stuck in traffic', 'traffic jam'],
   ['gym', 'going to the gym', 'join gym', 'gym jana'], ['pink', 'gulabi'], ['red', 'laal'], ['yellow', 'peela'], ['green', 'hara'], ['blue', 'neela'],
   ['dog', 'kutta'], ['monkey', 'bandar'], ['donkey', 'gadha'], ['sunday', 'itwar'], ['food', 'khana'], ['sleep', 'so jao', 'sleeping', 'so jana'], ['k3g', 'kabhi khushi kabhie gham'],
@@ -131,7 +131,8 @@ const sameKey = new Map();
 SAME.forEach((g) => g.forEach((w) => sameKey.set(fold(w), fold(g[0]))));
 const root = (s) => { const f = fold(s) || clean(s) || String(s).trim(); return sameKey.get(f) || f; };
 
-export const sameAnswer = (a, b) => { const x = root(a), y = root(b); return !!x && similar(x, y); };
+const plural = (a, b) => { const [x, y] = [clean(a), clean(b)].sort((p, q) => p.length - q.length); return x.length > 2 && !x.endsWith('s') && y === x + 's'; }; // momo, momos
+export const sameAnswer = (a, b) => { const x = root(a), y = root(b); return !!x && (similar(x, y) || plural(a, b)); };
 
 // Ulta Hatke is about meaning the same thing, so "Goa trip" joins "Goa" and "Lays" joins "Lays magic masala".
 const FILLER = new Set(['i', 'my', 'me', 'your', 'their', 'to', 'in', 'on', 'at', 'is', 'was', 'it', 'very', 'some', 'more', 'please', 'hai', 'tha', 'mein', 'me', 'karna', 'jana', 'hona', 'trip', 'song', 'film', 'movie', 'flavour', 'flavor']);

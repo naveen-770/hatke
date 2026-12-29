@@ -45,3 +45,8 @@ test('size', () => {
   console.log('categories', bank.length, 'answers', bank.reduce((n, b) => n + b.answers.length, 0));
   assert.ok(bank.length > 90);
 });
+
+test('everyday spellings and plurals are the same answer, different words are not', () => {
+  for (const [a, b] of [['chai', 'chaai'], ['Chai', 'chaii'], ['chai', 'cha'], ['bhai', 'bhaai'], ['mithai', 'mithaai'], ['malai', 'malaai'], ['momo', 'momos'], ['beer', 'beers'], ['nahi', 'nahin'], ['mummy', 'mommy'], ['srk', 'shahrukh']]) assert.ok(sameAnswer(a, b), `${a} = ${b}`);
+  for (const [a, b] of [['chai', 'char'], ['pani', 'pizza'], ['bhai', 'bhabhi'], ['bus', 'boss'], ['malai', 'mali'], ['nahi', 'nani'], ['gas', 'ga'], ['tea', 'ten']]) assert.ok(!sameAnswer(a, b), `${a} is not ${b}`);
+});
