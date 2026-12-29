@@ -653,7 +653,7 @@ export class Game {
     const s = this.s;
     const g = s.g;
     const out = {
-      code: s.code, phase: s.phase, now: Date.now(), deadline: s.deadline, me: pid, host: s.host, canHost: pid ? this.canHost(pid) : false, set: s.set,
+      code: s.code, phase: s.phase, now: Date.now(), deadline: s.deadline, me: pid, host: s.host, canHost: pid ? this.canHost(pid) : false, set: s.set, loud: !!this.loud,
       players: Object.values(s.players).map((p) => ({
         id: p.id, name: p.name, av: p.av, team: p.team, score: p.score, on: this.online.has(p.id),
         ...(g?.answers ? { done: !!g.answers[p.id] && !g.answers[p.id].draft } : {}), ...(g?.mode === 'bomb' ? { lives: g.lives[p.id] || 0 } : {}),

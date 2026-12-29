@@ -14,7 +14,7 @@ A party game for up to 15 phones, with an optional TV screen. Think of an answer
 ## Play with a TV
 
 1. Open the link on a laptop connected to the TV and choose **Use this as the TV screen**. The laptop only shows the game; it is not a player.
-2. Click **Full screen with sound**.
+2. Click **Full screen with sound**. The sound now comes from the TV and the phones go quiet. Set the volume at the top left.
 3. Everyone scans the QR code. The first phone to join is the host and starts the games.
 
 Without a TV, one phone taps **Start a new room** and shares the code.

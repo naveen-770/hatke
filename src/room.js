@@ -23,11 +23,14 @@ export class Room extends DurableObject {
   syncOnline(gone) {
     if (!this.game) return;
     const on = new Set();
+    let loud = false;
     for (const ws of this.ctx.getWebSockets()) {
       const m = this.meta(ws);
       if (ws !== gone && m.pid && ws.readyState === 1) on.add(m.pid);
+      if (ws !== gone && m.tv && m.snd && ws.readyState === 1) loud = true;
     }
     this.game.online = on;
+    this.game.loud = loud; // a TV that can be heard: phones stay quiet
   }
 
   async fetch(req) {
@@ -70,8 +73,9 @@ export class Room extends DurableObject {
 
     if (m.t === 'join') {
       if (m.tv) {
-        ws.serializeAttachment({ tv: true });
-        return this.send(ws, { t: 'state', s: this.game.view(null) });
+        ws.serializeAttachment({ tv: true, snd: !!m.snd });
+        this.send(ws, { t: 'state', s: this.game.view(null) });
+        return this.heard();
       }
       const r = this.game.join(m);
       if (r.error) {
@@ -90,6 +94,8 @@ export class Room extends DurableObject {
       this.send(ws, { t: 'you', id: r.pid });
       return this.commit();
     }
+
+    if (m.t === 'snd' && meta.tv) { ws.serializeAttachment({ tv: true, snd: !!m.on }); return this.heard(); }
 
     if (!meta.pid || !this.game.s.players[meta.pid]) return;
 
@@ -114,6 +120,13 @@ export class Room extends DurableObject {
     if (res.changed) await this.commit();
   }
 
+  // Tells the phones when the TV starts or stops making the sound.
+  async heard(gone) {
+    const was = !!this.game.loud;
+    this.syncOnline(gone);
+    if (this.game.loud !== was) await this.commit(false);
+  }
+
   // Runs beside the game: everyone keeps playing while the AI thinks.
   async check(job) {
     const v = await this.judge.check(job.q, job.text, job.bomb ? 2800 : 5000).catch(() => null);
@@ -129,8 +142,9 @@ export class Room extends DurableObject {
   async dropped(ws) {
     if (!this.game) return;
     const had = this.meta(ws).pid;
+    if (!had) return this.heard(ws);
     this.syncOnline(ws);
-    if (had) await this.commit();
+    await this.commit();
   }
 
   async alarm() {

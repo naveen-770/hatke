@@ -25,6 +25,7 @@ The server decides everything: the timer, the scores and who is right. Phones an
 | `src/bank.txt` | Questions and answers for Hatke, Sutli Bomb and Team Dive |
 | `src/ulta.txt` | Prompts for Ulta Hatke |
 | `public/app.js` | The phone and TV pages |
+| `public/sound.js` | Every sound, made in code |
 | `public/scenes.js` | Background drawings: a tall one for phones and a wide one for TVs, per game |
 | `wrangler.jsonc` | Cloudflare settings |
 
@@ -44,6 +45,7 @@ There is no separate database and there are no secret keys. The AI is reached th
 - **A phone locks or loses signal:** it reconnects by itself. A random token saved on the phone gives it back the same player and score.
 - **The host disappears:** anyone can press the host buttons until the host is back.
 - **Cheating:** `view()` in `game.js` builds a separate view for each player. It never includes other players' answers while a question is open (teammates excepted) or when the bomb will burst.
+- **Echo from many phones:** while a TV with its sound on is connected, the room sends `loud: true` and the phones stay quiet, except for a beep on your bomb turn or a rejected answer. If the TV goes away, the phones make the sounds again.
 - **Different clocks:** each phone measures its offset from the server, so countdowns match.
 - **Flooding:** each connection may send about 10 messages a second, with short bursts of 30.
 
@@ -55,6 +57,7 @@ Messages are JSON, with the type in `t`.
 |---|---|
 | `join` | Enter the room. `{tv: true}` joins as a screen, not a player |
 | `sync` | Measure the clock difference |
+| `snd` | Sent by the TV: whether its sound is on |
 | `set`, `team`, `start`, `lobby`, `next`, `pause`, `kick`, `leave` | Room and host controls |
 | `answer`, `keep`, `vote` | Answer, ask for a friends' vote, vote |
 | `jhooth`, `card`, `phoonk`, `cat` | Sutli Bomb: challenge, use a card, shorten the fuse, pick a category |

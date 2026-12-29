@@ -1,4 +1,5 @@
 import qrcode from '/qr.js';
+import { kit } from '/sound.js';
 import { SCENE, WIDE, THEME, GARLAND } from '/scenes.js';
 
 const $ = (id) => document.getElementById(id);
@@ -47,27 +48,51 @@ const at = {}; // when each player joined or answered, so their hop plays once
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 
 // ---------- sound ----------
-let ac, mute = store.get('hatke-mute') === '1';
-const wakeAudio = () => { try { ac ||= new (window.AudioContext || window.webkitAudioContext)(); if (ac.state !== 'running') ac.resume()?.catch?.(() => {}); } catch { /* no audio */ } };
-for (const e of ['pointerdown', 'touchend', 'click']) addEventListener(e, wakeAudio, { passive: true });
-function tone(f, d, type = 'square', v = 0.08, to = f, at = 0) {
-  if (mute || !ac || ac.state !== 'running') return;
-  const t = ac.currentTime + at, o = ac.createOscillator(), g = ac.createGain();
-  o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(to, t + d);
-  g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
-  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + d);
+// The browser only allows sound after a tap. The TV has its own volume; phones have an on and off switch.
+const VOL = [0, 0.35, 0.8, 1.6];
+let ac, K, master, loudAt = 0, mute = !tv && store.get('hatke-mute') === '1', vol = VOL[store.get('hatke-vol') ?? 2] === undefined ? 2 : +(store.get('hatke-vol') ?? 2);
+const running = () => ac?.state === 'running';
+function wakeAudio() {
+  try {
+    if (!ac) {
+      ac = new (window.AudioContext || window.webkitAudioContext)();
+      const limit = ac.createDynamicsCompressor(); limit.threshold.value = -8; limit.ratio.value = 16; limit.attack.value = 0.002; limit.release.value = 0.15;
+      master = ac.createGain(); master.gain.value = tv ? VOL[vol] : 1; const soft = ac.createWaveShaper(), room = ac.createGain(); room.gain.value = 0.34; soft.curve = Float32Array.from({ length: 2049 }, (_, i) => Math.tanh((i / 1024 - 1) * 2)); // never harsh, however much plays at once
+      master.connect(limit).connect(room).connect(soft).connect(ac.destination);
+      K = kit(ac, master);
+      ac.onstatechange = () => { tellSound(); bed(); if (tv) render(); };
+    }
+    if (!running()) ac.resume()?.catch?.(() => {});
+  } catch { /* no audio */ }
 }
-function bang() {
-  if (mute || !ac || ac.state !== 'running') return;
-  const n = ac.sampleRate * 0.9, b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0);
-  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 3;
-  const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = b; g.gain.value = 0.6; s.connect(g).connect(ac.destination); s.start();
-  tone(120, 0.6, 'sine', 0.5, 30);
+for (const e of ['pointerdown', 'touchend', 'click', 'keydown']) addEventListener(e, wakeAudio, { passive: true });
+// Tells the room whether the TV can be heard. While it can, the phones leave the sound to it.
+function tellSound() { if (tv && ws?.readyState === 1) ws.send(JSON.stringify({ t: 'snd', on: running() })); }
+const loud = () => tv || !!S?.loud;
+const can = () => !mute && running();
+const beep = (...a) => { if (can()) K.tone(...a); }; // for this player only, so it stays on the phone
+const tone = (...a) => { if (tv || !S?.loud) beep(...a); };
+const bang = () => { if (can() && (tv || !S?.loud)) K.bang(); };
+const dhol = () => { if (can() && (tv || !S?.loud)) K.dhol(); };
+const play = (name, ...a) => { if (tv && can()) K[name](...a); }; // only the TV has these
+// Each player keeps one sound on the TV for the whole evening.
+const voices = new Map();
+function voice(id) {
+  if (!voices.has(id)) { for (const k of voices.keys()) if (!S.players.some((p) => p.id === k)) voices.delete(k); const used = new Set(voices.values()); let n = 0; while (used.has(n)) n++; voices.set(id, n); }
+  return voices.get(id);
 }
-// A short dhol roll for the winner.
-function dhol() {
-  [0, 0.18, 0.36, 0.45, 0.54, 0.72, 0.9, 1.08, 1.17, 1.26, 1.44].forEach((t, i) => { if (i % 3 === 2) tone(520, 0.05, 'triangle', 0.16, 300, t); else tone(i % 2 ? 150 : 105, 0.2, 'sine', 0.42, 48, t); });
+// What keeps playing in the background: music while people think, a hissing fuse with the bomb.
+let bedOn = '', bedStop = null, bedHeat = null, heartT;
+function bed() {
+  const want = !tv || !running() || !S || dead ? '' : S.phase === 'ask' ? 'ask' + S.mode + S.round : S.phase === 'bomb' ? 'bomb' : '';
+  if (want !== bedOn) {
+    bedStop?.(); bedStop = bedHeat = null; bedOn = want;
+    if (want === 'bomb') { [bedHeat, bedStop] = K.fuse(); heartbeat(); }
+    else if (want) bedStop = K.music(S.mode, () => { const left = (S?.deadline || 0) - now(); return left <= 0 ? null : Math.max(0, 1 - left / 10000); });
+  }
+  bedHeat?.(S.heat);
 }
+function heartbeat() { clearTimeout(heartT); if (bedOn !== 'bomb') return; if (S?.heat >= 2) K.heart(); heartT = setTimeout(heartbeat, S?.heat > 2 ? 520 : 850); }
 // Runs later, but only if the same screen is still showing.
 function later(ms, fn) { const p = S.phase, r = S.round; setTimeout(() => { if (S?.phase === p && S.round === r) fn(); }, ms); }
 const buzz = (p) => { try { navigator.vibrate?.(p); } catch { /* unsupported */ } };
@@ -75,7 +100,7 @@ let tickT;
 function ticking() {
   clearTimeout(tickT);
   if (S?.phase !== 'bomb') return;
-  tone(S.heat > 2 ? 1500 : 1000, 0.035, 'square', S.holder === S.me ? 0.1 : 0.04);
+  tone(S.heat > 2 ? 1500 : 1000, 0.035, 'square', tv || S.holder === S.me ? 0.1 : 0.04);
   if (S.holder === S.me) buzz(18);
   tickT = setTimeout(ticking, [720, 430, 240, 130][S.heat] || 720);
 }
@@ -90,7 +115,7 @@ function connect() {
   const slow = setTimeout(() => sock.readyState === 0 && sock.close(), 7000);
   sock.onopen = () => {
     clearTimeout(slow); lastPong = Date.now();
-    sock.send(JSON.stringify(tv ? { t: 'join', tv: true } : { t: 'join', token, name: myName, av: myAv, seen }));
+    sock.send(JSON.stringify(tv ? { t: 'join', tv: true, snd: running() } : { t: 'join', token, name: myName, av: myAv, seen }));
     bestRtt = 1e9;
     for (let i = 0; i < 4; i++) setTimeout(() => sock.readyState === 1 && sock.send(JSON.stringify({ t: 'sync', c: Date.now() })), i * 250);
   };
@@ -101,9 +126,9 @@ function connect() {
     const m = JSON.parse(e.data);
     if (m.t === 'sync') { const rtt = Date.now() - m.c; if (rtt < bestRtt) { bestRtt = rtt; offset = m.now + rtt / 2 - Date.now(); } }
     else if (m.t === 'state') { tries = 0; $('net').hidden = true; if (bestRtt === 1e9) offset = m.s.now - Date.now(); apply(m.s); }
-    else if (m.t === 'toast') { toast(m.msg); if (m.bad) { sending = 0; tone(180, 0.16, 'sawtooth', 0.06, 120); buzz(60); say.select(); } }
+    else if (m.t === 'toast') { toast(m.msg); if (m.bad) { sending = 0; beep(180, 0.16, 'sawtooth', 0.06, 120); buzz(60); say.select(); } }
     else if (m.t === 'emo') floatEmo(m);
-    else if (m.t === 'fatal') { dead = m; S = null; $('menu').close(); render(); }
+    else if (m.t === 'fatal') { dead = m; S = null; $('menu').close(); bed(); render(); }
   };
   sock.onclose = () => {
     clearTimeout(slow);
@@ -134,10 +159,14 @@ function apply(s) {
   if (fresh) { bits.length = 0; phaseAt = performance.now(); phaseMs = s.deadline ? Math.max(1000, s.deadline - now()) : 16000; flight = null; }
   for (const p of s.players) {
     const old = prev?.players.find((x) => x.id === p.id);
-    if (prev && !old) at['j' + p.id] = performance.now();
-    if (p.done && old && !old.done) at['d' + p.id] = performance.now();
+    if (prev && !old) { at['j' + p.id] = performance.now(); play('join', voice(p.id)); }
+    if (p.done && old && !old.done) { at['d' + p.id] = performance.now(); if (s.phase === 'ask') play('lock', voice(p.id)); }
   }
-  if (!fresh && s.phase === 'bomb' && prev.holder !== s.holder) flight = { from: prev.holder, at: performance.now() };
+  if (!fresh && s.phase === 'bomb' && prev.holder !== s.holder) { flight = { from: prev.holder, at: performance.now() }; play('whoosh'); }
+  if (!fresh && s.phase === 'bomb' && s.last) {
+    if (s.last.busted && !prev.last?.busted) play('horn', true);
+    else if (s.last.no > (prev.last?.name === s.last.name ? prev.last.no : 0)) play('horn');
+  }
   if (sheet && s.phase !== 'lobby') $('menu').close();
   if (me) saw(s.q?.k);
   if (fresh) {
@@ -146,16 +175,22 @@ function apply(s) {
     if (s.phase === 'ask') tone(520, 0.12, 'triangle', 0.12, 780);
     if (s.phase === 'reveal') revealSounds(s);
     if (s.phase === 'boom') { bang(); buzz(s.boom.pid === me ? [300, 80, 400] : 160); smoke(); if (!calm) document.body.animate([0, -14, 12, -10, 8, -5, 3, 0].map((x, i) => ({ transform: `translate(${x}px,${i % 2 ? 7 : -5}px)` })), 560); }
-    if (s.phase === 'over') { dhol(); burst(); setTimeout(burst, 600); setTimeout(burst, 1300); }
+    if (s.phase === 'over') {
+      const wait = SUSPENSE(s) * 1000;
+      if (wait) play('roll', wait / 1000);
+      const party = () => { play('hit'); dhol(); burst(); setTimeout(burst, 600); setTimeout(burst, 1300); };
+      if (wait) later(wait, party); else party();
+    }
     main.scrollTop = 0;
   }
-  if (s.phase === 'ask' && s.mine?.draft && !s.mine.checking && (fresh || s.mine.text !== prev?.mine?.text || prev.mine.checking)) { sending = 0; tone(180, 0.16, 'sawtooth', 0.06, 120); buzz(60); say.focus({ preventScroll: true }); say.select(); }
+  if (s.phase === 'ask' && s.mine?.draft && !s.mine.checking && (fresh || s.mine.text !== prev?.mine?.text || prev.mine.checking)) { sending = 0; beep(180, 0.16, 'sawtooth', 0.06, 120); buzz(60); say.focus({ preventScroll: true }); say.select(); }
   if (s.phase === 'bomb') {
     if (prev?.phase === 'bomb' && prev.holder === me && s.holder !== me) { say.value = ''; throwing = false; sending = 0; }
-    if (s.holder === me && (prev?.holder !== me || prev?.phase !== 'bomb')) { buzz([80, 40, 80]); tone(880, 0.1); tone(1320, 0.14, 'square', 0.08, 1320, 0.1); say.focus({ preventScroll: true }); }
-    if (s.warn && s.warn !== prev?.warn) { sending = 0; tone(180, 0.16, 'sawtooth', 0.06, 120); buzz(60); say.select(); }
+    if (s.holder === me && (prev?.holder !== me || prev?.phase !== 'bomb')) { buzz([80, 40, 80]); beep(880, 0.1); beep(1320, 0.14, 'square', 0.08, 1320, 0.1); say.focus({ preventScroll: true }); }
+    if (s.warn && s.warn !== prev?.warn) { sending = 0; beep(180, 0.16, 'sawtooth', 0.06, 120); buzz(60); say.select(); }
     if (prev?.phase !== 'bomb') ticking();
   }
+  bed();
   render();
   if (s.phase === 'ask' && fresh) say.focus({ preventScroll: true });
   // With the keyboard open there is little room, so bring "Try again" and "Ask friends to vote" into view.
@@ -164,9 +199,21 @@ function apply(s) {
 
 function revealSounds(s) {
   const rows = s.result.rows, mine = rows.find((x) => x.pid === s.me), end = diveSecs(s) * 1000;
-  if (s.mode !== 'ulta' && rows.length) { tone(520, end / 1000 - 0.5, 'sine', 0.05, 110, 0.4); for (const r of rows) later((0.5 + sink(depthOf(r))) * 1000, () => tone(300 - 45 * (r.tier ?? 0), 0.12, 'sine', 0.12, 90)); }
+  if (tv) {
+    if (!rows.length) return play('flop');
+    play('roll', end / 1000);
+    if (s.mode !== 'ulta') {
+      const seen = new Set(); // people who clashed surface together, so one buzzer is enough
+      for (const r of rows) {
+        const d = depthOf(r), name = r.clash ? 'clash' : d === 9 ? 'flop' : 'splash';
+        if (name !== 'splash' && seen.has(name)) continue;
+        seen.add(name); later((0.5 + sink(d)) * 1000, () => play(name, r.tier ?? 0));
+      }
+    }
+  } else if (s.mode !== 'ulta' && rows.length) { tone(520, end / 1000 - 0.5, 'sine', 0.05, 110, 0.4); for (const r of rows) later((0.5 + sink(depthOf(r))) * 1000, () => tone(300 - 45 * (r.tier ?? 0), 0.12, 'sine', 0.12, 90)); }
   later(end, () => {
     render();
+    if (tv) { play('hit'); if (s.result.all) play('bell'); else if (s.mode === 'ulta') play(rows.some((r) => r.pts > 0) ? 'good' : 'flop'); }
     if (mine?.pts > 0) { tone(660, 0.12, 'triangle', 0.12); tone(990, 0.22, 'triangle', 0.12, 990, 0.12); } else if (mine) tone(300, 0.4, 'triangle', 0.12, 120);
     if ((mine?.tier === 3 && mine.pts > 0) || s.result.all || (tv && rows.some((r) => r.tier === 3 && r.pts > 0))) burst();
   });
@@ -278,7 +325,7 @@ const screens = {
       const wells = S.mode === 'team' ? [0, 1].map((t) => well(R.rows.filter((r) => P(r.pid).team === t), T, t)).join('') : well(R.rows, T);
       body = `<div class="wells">${wells}</div>${S.mode === 'team' ? `<div class="late">${teams(R)}</div>` : ''}<ul class="rows">${list}</ul>`;
     }
-    return `<div class="stackv" style="--T:${T}s">${question(S.q)}${R.all ? '<h2 class="big" style="text-align:center">Ek dimaag!</h2>' : ''}${body}
+    return `<div class="stackv" style="--T:${T}s">${question(S.q)}${R.all ? '<h2 class="big late" style="text-align:center">Ek dimaag!</h2>' : ''}${body}
       ${tv ? standings() : ''}<div class="late stackv notes">${tv ? R.rows.filter((r) => r.why).map((r) => `<div class="note"><b>AI said no to ${esc(r.text)}:</b> ${esc(r.why)}</div>`).join('') : ''}${pen(R.penalty)}${R.missed?.length ? `<div class="note"><b>Hatke answers you missed</b><br>${R.missed.map(esc).join(', ')}</div>` : ''}${emoRow()}</div>${nextBtn()}</div>`;
   },
   pick() {
@@ -308,11 +355,11 @@ const screens = {
   },
   over() {
     const ps = [...S.players].sort((a, b) => (S.mode === 'bomb' ? (b.id === S.winner) - (a.id === S.winner) : 0) || b.score - a.score);
-    if (S.matched != null) return `<div class="stackv"><h2 class="big" style="text-align:center;color:var(--yel)">${S.matched} out of ${S.total} matched!</h2>${duo(ps)}${emoRow()}${overFoot()}</div>`;
+    if (S.matched != null) return `<div class="stackv" style="--T:${SUSPENSE(S)}s"><h2 class="big late" style="text-align:center;color:var(--yel)">${S.matched} out of ${S.total} matched!</h2>${duo(ps)}${emoRow()}${overFoot()}</div>`;
     let head;
     if (S.mode === 'team') { const [a, b] = S.teamScore; head = a === b ? 'Barabari!' : a > b ? 'Blue team wins!' : 'Yellow team wins!'; }
     else { if (!ps.length) return '<div class="center"><h2 class="big">Sab chale gaye!</h2><p>Everyone has left the room.</p></div>'; const top = S.mode === 'bomb' ? ps.slice(0, 1) : ps.filter((p) => p.score === ps[0].score); head = top.length > 1 ? 'It is a tie!' : top[0].id === S.me ? 'You win!' : `${esc(top[0].name)} wins!`; }
-    return `<div class="stackv"><h2 class="big" style="text-align:center;color:var(--yel)">${head}</h2>${S.mode === 'team' ? teams() : S.mode === 'bomb' && S.winner ? '<p class="dim" style="text-align:center">Last one standing wins, whatever the points say.</p>' : ''}
+    return `<div class="stackv" style="--T:${SUSPENSE(S)}s"><h2 class="big late" style="text-align:center;color:var(--yel)">${head}</h2>${S.mode === 'team' ? teams() : S.mode === 'bomb' && S.winner ? '<p class="dim late" style="text-align:center">Last one standing wins, whatever the points say.</p>' : ''}
       ${podium(ps)}<ul class="rows one">${(S.mode === 'team' ? ps : ps.slice(3)).map((p, i) => `<li class="r ${S.mode === 'team' ? 't' + p.team : ''}" style="--i:${i + 8}"><span class="av">${AV[p.av]}</span><div><b>${esc(p.name)}</b></div><span class="pts">${p.score}</span></li>`).join('')}</ul>${emoRow()}${overFoot()}</div>`;
   },
 };
@@ -320,7 +367,9 @@ const screens = {
 const DEPTH = tv ? [24, 41, 59, 78] : [22, 42, 64, 87];
 const depthOf = (r) => (!r.clash && !r.no && r.tier != null ? DEPTH[r.tier] : 9);
 const sink = (d) => 0.4 + d * 0.028;
-const diveSecs = (s) => (s.mode === 'ulta' || !s.result.rows.length ? 0 : +(0.9 + sink(Math.max(...s.result.rows.map(depthOf)))).toFixed(2));
+// With the sound on the TV, results wait a moment for the drum roll.
+const SUSPENSE = (s) => (tv ? running() : s.loud) && s.players.length ? 1.6 : 0;
+const diveSecs = (s) => (!s.result.rows.length ? 0 : s.mode === 'ulta' ? (SUSPENSE(s) ? 1.2 : 0) : +(0.9 + sink(Math.max(...s.result.rows.map(depthOf)))).toFixed(2));
 const well = (rows, T, t) => {
   const low = Math.max(9, ...rows.map(depthOf));
   // Each depth label goes on whichever side has more free space, so no avatar covers it.
@@ -342,7 +391,7 @@ const overFoot = () => (S.canHost ? '<div class="foot stackv"><button class="btn
 function duo(ps) {
   const x = S.matched / S.total;
   const line = x === 1 ? 'Ek dimaag, do phone!' : x >= 0.7 ? 'Almost ek dimaag!' : x >= 0.4 ? 'Achhi jodi!' : x > 0 ? 'Thodi aur dosti chahiye!' : 'Do alag duniya!';
-  return `<div class="podium team"><div class="pod r1"><span class="crew">${ps.map((p) => `<i>${AV[p.av]}</i>`).join('')}</span>${S.matched ? GARLAND : ''}<b>${ps.map((p) => nm(p.id)).join(' + ')}</b><div class="blk">${S.matched} / ${S.total}</div></div></div><p class="lead" style="text-align:center">${line}</p>`;
+  return `<div class="podium team"><div class="pod r1"><span class="crew">${ps.map((p) => `<i>${AV[p.av]}</i>`).join('')}</span>${S.matched ? GARLAND : ''}<b>${ps.map((p) => nm(p.id)).join(' + ')}</b><div class="blk">${S.matched} / ${S.total}</div></div></div><p class="lead late" style="text-align:center">${line}</p>`;
 }
 // Top three on a podium. In Team Dive the whole winning team stands together.
 function podium(ps) {
@@ -367,7 +416,7 @@ for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => { if (
 function render() {
   const key = dead ? 'dead' : !S ? (joined ? 'load' : 'home') : S.phase;
   let html = key === 'load' ? '<p class="load">Joining…</p>' : screens[key]();
-  if (tv && S && !(document.fullscreenElement && ac?.state === 'running')) html += '<button class="btn tvfull" data-a="full">Full screen with sound</button>';
+  if (tv && S && !(document.fullscreenElement && running())) html += '<button class="btn tvfull" data-a="full">Full screen with sound</button>';
   if (tv && S && S.phase !== 'lobby') html += `<div class="tvq">${qr(link())}${S.code}</div>`;
   if (html !== lastHtml && !press) {
     drawn = { p: S?.phase, r: S?.round };
@@ -394,6 +443,7 @@ function render() {
   if (scene !== art) { scene = art; $('scene').innerHTML = (wide ? WIDE : SCENE)[mode]; for (const k in SCENE) document.body.classList.toggle('m-' + k, k === mode); document.querySelector('meta[name=theme-color]').content = THEME[mode]; }
   if (sheet && $('menu').open) { const f = document.activeElement?.dataset; $('menu').innerHTML = setSheet(); if (f?.v) $('menu').querySelector(`[data-v="${f.v}"]${f.k ? `[data-k="${f.k}"]` : ''}`)?.focus(); }
   const early = S?.phase === 'reveal' && performance.now() - phaseAt < diveSecs(S) * 1000 - 20 ? S.result.rows.find((r) => r.pid === S.me)?.pts || 0 : 0;
+  $('vol').hidden = !(tv && S);
   if (S) { $('menuBtn').textContent = S.code; $('mine').textContent = me && S.phase !== 'lobby' && S.mode !== 'bomb' ? `${me.score - early} pts` : ''; }
   const bomb = S?.phase === 'bomb';
   document.body.classList.toggle('hot', !!(bomb && S.me && S.holder === S.me));
@@ -426,9 +476,24 @@ setInterval(clock, 100);
 let toastT;
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => { t.classList.remove('on'); toastT = setTimeout(() => { t.textContent = ''; }, 250); }, 2300); }
 function floatEmo(m) {
-  if (!S || $('emos').childElementCount > 24) return;
+  if (!S) return;
+  if (tv) emoSound(m);
+  if ($('emos').childElementCount > 24) return;
   const s = document.createElement('span'); s.textContent = EMO[m.e]; s.style.left = 8 + Math.random() * 76 + '%';
   const n = document.createElement('small'); n.textContent = P(m.id).name; s.append(n); $('emos').append(s); setTimeout(() => s.remove(), 2200);
+}
+// Every reaction has a sound on the TV. When several people send the same one together, it becomes a storm.
+const taps = EMO.map(() => new Map()), emoAt = EMO.map(() => -1e6), stormAt = EMO.map(() => -1e6);
+function emoSound(m) {
+  const t = performance.now(), who = taps[m.e]; who.set(m.id, t);
+  for (const [id, x] of who) if (t - x > 2500) who.delete(id);
+  if (who.size >= (S.players.filter((p) => p.on).length > 3 ? 3 : 2) && t - stormAt[m.e] > 5000) {
+    stormAt[m.e] = emoAt[m.e] = t; who.clear(); play('emo', m.e, true);
+    if (!calm) for (let i = 0; i < 36; i++) {
+      const s = document.createElement('span'); s.className = 'storm'; s.textContent = EMO[m.e];
+      s.style.cssText = `left:${Math.random() * 94}%;font-size:${50 + Math.random() * 90}px;animation-delay:${(Math.random() * 1.1).toFixed(2)}s`; $('storm').append(s); setTimeout(() => s.remove(), 3700);
+    }
+  } else if (t - emoAt[m.e] > 350 && t - stormAt[m.e] > 1500) { emoAt[m.e] = t; play('emo', m.e); }
 }
 const bits = []; let fxOn = false, fxAt = 0;
 function burst(cols = ['#ffc31f', '#fff1d2', '#2f8a43', '#ff6a2b', '#4a90e2']) {
@@ -496,13 +561,14 @@ const actions = {
   menu() {
     const d = $('menu');
     d.innerHTML = `<h2>Room ${S.code}</h2><div class="stackv"><div class="codebox">${qr(link())}<p>Friends can scan this any time, even mid-game.</p></div>
-      <button class="btn alt" data-a="share">Send the link</button><button class="btn alt" data-a="mute">${mute ? 'Turn sound on' : 'Turn sound off'}</button>
+      <button class="btn alt" data-a="share">Send the link</button>${tv ? '' : `<button class="btn alt" data-a="mute">${mute ? 'Turn sound on' : 'Turn sound off'}</button>`}
       ${tv ? '' : `<a class="btn alt" href="/tv/${S.code}" target="_blank" rel="noopener" style="text-decoration:none">Open the big screen view</a>`}
       ${S.canHost && S.phase !== 'lobby' ? '<button class="btn alt" data-a="lobby">End this game</button>' : ''}${S.me ? '<button class="btn alt" data-a="leave">Leave the room</button>' : ''}<button class="btn" data-a="close">Back to the game</button></div>`;
     d.showModal();
   },
   close() { $('menu').close(); },
   mute(b) { mute = !mute; store.set('hatke-mute', mute ? '1' : '0'); b.textContent = mute ? 'Turn sound on' : 'Turn sound off'; },
+  vol(b) { vol = +b.dataset.v; store.set('hatke-vol', String(vol)); wakeAudio(); showVol(); master?.gain.setTargetAtTime(VOL[vol], ac.currentTime, 0.03); play('good'); },
   leave() { $('menu').close(); tx({ t: 'leave' }); },
   async share() {
     const text = `Hatke khelte hain! Room ${room}: ${link()}`;
@@ -524,6 +590,8 @@ const actions = {
   card() { if (S.card === 'throw') { throwing = true; render(); } else tx({ t: 'card' }); },
   throw(b) { tx({ t: 'card', id: b.dataset.id }); },
 };
+const showVol = () => { for (const b of $('vol').children) b.setAttribute('aria-pressed', +b.dataset.v === vol); };
+showVol();
 $('menu').addEventListener('close', () => { sheet = null; });
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) actions[b.dataset.a]?.(b); });
 // Keeps the phone keyboard open while tapping Send, 2x or a card.

@@ -46,6 +46,7 @@ npm run dev:ai
 | The AI's prompt or model | `src/judge.js` |
 | Connections and saving | `src/room.js` |
 | Phone and TV pages | `public/app.js`, `public/style.css` |
+| Sounds and music | `public/sound.js` (made in code, no audio files) |
 | Backgrounds | `public/scenes.js` |
 
 [docs/BACKEND.md](docs/BACKEND.md) explains how the parts fit together.

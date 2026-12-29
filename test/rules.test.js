@@ -104,3 +104,10 @@ test('ulta: two players get a shared result, three or more do not', () => {
   assert.equal(play(2, []).matched, 0);
   assert.equal(play(3, [1, 3]).matched, undefined);
 });
+
+test('phones are told when the TV makes the sound', () => {
+  const { g, ids } = party('hatke', 2);
+  assert.equal(g.view(ids[0]).loud, false);
+  g.loud = true;
+  assert.equal(g.view(ids[0]).loud, true); assert.equal(g.view(null).loud, true);
+});
