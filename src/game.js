@@ -1,6 +1,6 @@
 import BANK_TEXT from './bank.txt';
 import ULTA_TEXT from './ulta.txt';
-import { parseBank, matchAnswer, sameAnswer, cluster, shortId, clean, POINTS } from './match.js';
+import { parseBank, matchAnswer, sameAnswer, cluster, lists, shortId, clean, POINTS } from './match.js';
 
 export const MAX_PLAYERS = 15;
 export const PACKS = ['bolly', 'cricket', 'khana', 'jagah', 'itihas', 'ghar', 'world'];
@@ -12,9 +12,11 @@ const RETRY = 8000; // time to try again after "not on our list"
 const MAX_USED = 1200;
 const SWAPS = 3; // times per game the host can change a question nobody likes
 const GET_READY = 6000; // long enough for the host to change a Sutli Bomb question
+const MATCH_WAIT = 4500; // the longest an Ulta Hatke result waits for the AI
 const CHECKS = { hatke: 4, team: 4, bomb: 3 }; // AI checks one player can use on one question
 
 const BANK = parseBank(BANK_TEXT);
+const known = lists(BANK);
 // "Best pizza topping | Name a pizza topping" marks two questions as the same one, so a room only gets one of them.
 const ULTA = ULTA_TEXT.split(/\r?\n/).filter(Boolean).map((l) => l.split('|').map((x) => x.trim())).map(([q, like]) => ({ id: 'u:' + q, q, like, pack: 'ulta', answers: [] }));
 const ALL = [...BANK, ...ULTA];
@@ -73,6 +75,11 @@ export class Game {
   // v is null when the AI was slow or down: then everything works as if there were no AI.
   verdict(job, v, now = Date.now()) {
     const s = this.s, g = s.g;
+    if (job.match) { // Ulta Hatke: the AI says which answers mean the same thing
+      if (s.phase !== 'match' || g.matching !== job.id) return;
+      this.reveal(now, v);
+      return { changed: true };
+    }
     if (!g || !s.players[job.pid]) return;
     const listed = v?.ok && job.q.answers.find((a) => clean(a.name) === clean(v.name));
     if (listed) v = { ...v, name: listed.name, tier: listed.tier };
@@ -306,6 +313,7 @@ export class Game {
       case 'intro': return s.g.mode === 'bomb' ? this.nextCategory(now) : this.ask(now);
       case 'ask': return this.lock(now);
       case 'vote': return this.reveal(now);
+      case 'match': return this.reveal(now); // the AI did not reply: score by spelling
       case 'reveal': return s.g.round >= s.g.total ? this.over() : this.ask(now);
       case 'boom': return this.alive().length <= 1 ? this.over() : this.nextCategory(now);
       case 'pick': return this.showCategory(pick(s.g.options), now);
@@ -410,7 +418,17 @@ export class Game {
   lock(now) {
     const s = this.s;
     const g = s.g;
-    if (g.mode === 'ulta') return this.reveal(now);
+    if (g.mode === 'ulta') {
+      const said = this.said();
+      const open = said.some((x, i) => said.slice(i + 1).some((y) => !this.apart(x, y)));
+      if (!this.ai || !open) return this.reveal(now); // nothing left to ask
+      g.matching = s.jobs = (s.jobs || 0) + 1;
+      g.shown = said.map((x) => x.text);
+      this.jobs.push({ id: g.matching, match: true, q: this.q, texts: g.shown });
+      s.phase = 'match';
+      s.deadline = now + MATCH_WAIT;
+      return;
+    }
     const ids = Object.keys(g.answers);
     // The AI said no and the player did not ask for a vote.
     for (const id of ids) if (g.answers[id].draft && g.answers[id].why) g.answers[id].no = true;
@@ -424,6 +442,22 @@ export class Game {
     s.deadline = now + 10000 + 3000 * unknown.length;
   }
 
+  // Ulta Hatke answers grouped by spelling and by our own lists (aam and mango), in the order the AI is shown them.
+  said() {
+    const s = this.s;
+    const out = [];
+    for (const gr of cluster(Object.keys(s.g.answers).filter((id) => s.players[id]).map((pid) => ({ pid, text: s.g.answers[pid].text })))) {
+      const home = out.find((x) => this.pairs(x, gr).includes(true) && !this.apart(x, gr));
+      if (home) home.pids.push(...gr.pids); else out.push(gr);
+    }
+    return out;
+  }
+
+  pairs(x, y) { const t = (pid) => this.s.g.answers[pid].text; return x.pids.flatMap((a) => y.pids.map((b) => known(t(a), t(b)))); }
+
+  // Our lists have them as two different answers (Coke and Pepsi), so nothing may join them.
+  apart(x, y) { return this.pairs(x, y).includes(false); }
+
   vote(pid, m) {
     const s = this.s;
     if (s.phase !== 'vote' || m.r !== s.g.round) return;
@@ -435,13 +469,26 @@ export class Game {
     return { changed: true };
   }
 
-  reveal(now) {
+  // same: from the AI, lists of the answers it was shown that mean one thing. It can only join groups, never split them.
+  reveal(now, same) {
     const s = this.s;
     const g = s.g;
     const ids = Object.keys(g.answers).filter((id) => s.players[id]);
     const rows = [];
     if (g.mode === 'ulta') {
-      const groups = cluster(ids.map((pid) => ({ pid, text: g.answers[pid].text })));
+      let groups = this.said();
+      if (same) {
+        for (const list of same) {
+          const found = [...new Set(list.map((i) => groups.find((gr) => gr.text === g.shown[i])).filter(Boolean))];
+          if (found.length < 2) continue;
+          found.sort((a, b) => b.pids.length - a.pids.length);
+          for (const gr of found.slice(1)) {
+            if (this.apart(found[0], gr)) continue;
+            found[0].pids.push(...gr.pids);
+            groups = groups.filter((x) => x !== gr);
+          }
+        }
+      }
       const all = groups.length === 1 && ids.length >= 3;
       for (const gr of groups) for (const pid of gr.pids) {
         const pts = ids.length < 2 ? 0 : Math.round((100 * (gr.pids.length - 1)) / (ids.length - 1)) + (all ? 50 : 0);

@@ -47,7 +47,7 @@ Open http://localhost:8799. Everything works except the AI judge, so answers tha
 
 - **Hosting:** one [Cloudflare Worker](https://developers.cloudflare.com/workers/), with one [Durable Object](https://developers.cloudflare.com/durable-objects/) per room, on the free plan
 - **Live updates:** WebSockets
-- **AI judge:** Llama 3.3 70B on [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/), only for answers that are not on our lists
+- **AI judge:** Llama 3.3 70B on [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/), for answers that are not on our lists, and to match answers in Ulta Hatke
 - **Phones and TV:** plain JavaScript and CSS, with no framework and no build step
 
 More detail:

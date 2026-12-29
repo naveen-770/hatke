@@ -118,7 +118,7 @@ export class Room extends DurableObject {
       }
       this.syncOnline();
     }
-    for (const job of this.game.jobs.splice(0)) this.ctx.waitUntil(this.check(job));
+    this.dispatch();
     if (res.changed) await this.commit();
   }
 
@@ -129,9 +129,13 @@ export class Room extends DurableObject {
     if (this.game.loud !== was) await this.commit(false);
   }
 
+  dispatch() {
+    for (const job of this.game.jobs.splice(0)) this.ctx.waitUntil(this.check(job));
+  }
+
   // Runs beside the game: everyone keeps playing while the AI thinks.
   async check(job) {
-    const v = await this.judge.check(job.q, job.text, job.bomb ? 2800 : 5000).catch(() => null);
+    const v = await (job.match ? this.judge.group(job.q, job.texts, 4000) : this.judge.check(job.q, job.text, job.bomb ? 2800 : 5000)).catch(() => null);
     const res = this.game?.verdict(job, v);
     if (!res) return;
     if (res.toast) for (const ws of this.ctx.getWebSockets()) if (this.meta(ws).pid === job.pid) this.send(ws, { t: 'toast', msg: res.toast, bad: !!res.bad });
@@ -157,7 +161,9 @@ export class Room extends DurableObject {
       await this.ctx.storage.deleteAll();
       return;
     }
-    this.game.tick(Date.now());
+    this.game.ai = !this.game.s.noai && this.judge.up;
+    this.game.tick(Date.now()); // an Ulta Hatke round that runs out of time asks the AI from here
+    this.dispatch();
     await this.commit(false);
   }
 

@@ -138,6 +138,19 @@ const root = (s) => { const f = fold(s) || clean(s) || String(s).trim(); return 
 const plural = (a, b) => { const [x, y] = [clean(a), clean(b)].sort((p, q) => p.length - q.length); return x.length > 2 && !x.endsWith('s') && y === x + 's'; }; // momo, momos
 export const sameAnswer = (a, b) => { const x = root(a), y = root(b); return !!x && (similar(x, y) || plural(a, b)); };
 
+// What our own lists know about two answers: true if one list has them as the same answer, false if one has them
+// as different answers, null if no list has both or the lists disagree.
+export function lists(bank) {
+  const at = new Map();
+  bank.forEach((q, i) => q.answers.forEach((a) => a.keys.forEach((k) => { if (!at.has(k)) at.set(k, new Map()); at.get(k).set(i, a.name); })));
+  return (a, b) => {
+    const x = at.get(fold(a)), y = at.get(fold(b));
+    let same = false, apart = false;
+    if (x && y) for (const [i, name] of x) if (y.has(i)) { if (y.get(i) === name) same = true; else apart = true; }
+    return same === apart ? null : same;
+  };
+}
+
 // Ulta Hatke is about meaning the same thing, so "Goa trip" joins "Goa" and "Lays" joins "Lays magic masala".
 const FILLER = new Set(['i', 'my', 'me', 'your', 'their', 'to', 'in', 'on', 'at', 'is', 'was', 'it', 'very', 'some', 'more', 'please', 'hai', 'tha', 'mein', 'me', 'karna', 'jana', 'hona', 'trip', 'song', 'film', 'movie', 'flavour', 'flavor']);
 const parts = (s) => {
