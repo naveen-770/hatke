@@ -67,9 +67,13 @@ export function parseBank(text) {
     for (let t = 0; t < 4; t++) {
       for (const item of lines[i + 1 + t].split(';')) {
         const names = item.split('=').map((x) => x.trim()).filter(Boolean);
-        if (!names.length || seen.has(fold(names[0]))) continue;
-        names.forEach((n) => seen.add(fold(n)));
-        answers.push({ name: names[0], tier: t, keys: names.map(fold), heads: names.flatMap(heads) });
+        if (!names.length) continue;
+        const keys = names.map(fold);
+        if (seen.has(keys[0])) continue;
+        keys.forEach((k) => seen.add(k));
+        // heads wait until a question is played: Cloudflare limits the work done at start-up.
+        let h;
+        answers.push({ name: names[0], tier: t, keys, get heads() { return h ??= names.flatMap(heads); } });
       }
     }
     out.push({ id: q, pack, q, answers });
@@ -141,9 +145,13 @@ export const sameAnswer = (a, b) => { const x = root(a), y = root(b); return !!x
 // What our own lists know about two answers: true if one list has them as the same answer, false if one has them
 // as different answers, null if no list has both or the lists disagree.
 export function lists(bank) {
-  const at = new Map();
-  bank.forEach((q, i) => q.answers.forEach((a) => a.keys.forEach((k) => { if (!at.has(k)) at.set(k, new Map()); at.get(k).set(i, a.name); })));
+  let at;
+  const build = () => {
+    at = new Map();
+    bank.forEach((q, i) => q.answers.forEach((a) => a.keys.forEach((k) => { if (!at.has(k)) at.set(k, new Map()); at.get(k).set(i, a.name); })));
+  };
   return (a, b) => {
+    if (!at) build(); // on first use, not at start-up
     const x = at.get(fold(a)), y = at.get(fold(b));
     let same = false, apart = false;
     if (x && y) for (const [i, name] of x) if (y.has(i)) { if (y.get(i) === name) same = true; else apart = true; }
