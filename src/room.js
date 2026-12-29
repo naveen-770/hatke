@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { Game, MAX_PLAYERS } from './game.js';
+import { Judge } from './judge.js';
 
 const IDLE = 6 * 3600e3;
 
@@ -8,6 +9,7 @@ export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.rate = new WeakMap();
+    this.judge = new Judge(env.AI);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     ctx.blockConcurrencyWhile(async () => {
       const s = await ctx.storage.get('s');
@@ -33,6 +35,7 @@ export class Room extends DurableObject {
     if (url.pathname === '/init') {
       if (this.game) return new Response('taken', { status: 409 });
       this.game = new Game(Game.fresh(url.searchParams.get('code')));
+      if (url.searchParams.has('noai')) this.game.s.noai = true; // load tests must not use up the day's AI checks
       await this.save();
       return new Response('ok');
     }
@@ -95,6 +98,7 @@ export class Room extends DurableObject {
       if (Number.isInteger(e) && e >= 0 && e < 6) this.toAll({ t: 'emo', e, id: meta.pid });
       return;
     }
+    this.game.ai = !this.game.s.noai && this.judge.up;
     const res = this.game.act(meta.pid, m) || {};
     if (res.toast) this.send(ws, { t: 'toast', msg: res.toast, bad: !!res.bad });
     if (res.kicked) {
@@ -106,7 +110,17 @@ export class Room extends DurableObject {
       }
       this.syncOnline();
     }
+    for (const job of this.game.jobs.splice(0)) this.ctx.waitUntil(this.check(job));
     if (res.changed) await this.commit();
+  }
+
+  // Runs beside the game: everyone keeps playing while the AI thinks.
+  async check(job) {
+    const v = await this.judge.check(job.q, job.text, job.bomb ? 2800 : 5000).catch(() => null);
+    const res = this.game?.verdict(job, v);
+    if (!res) return;
+    if (res.toast) for (const ws of this.ctx.getWebSockets()) if (this.meta(ws).pid === job.pid) this.send(ws, { t: 'toast', msg: res.toast, bad: !!res.bad });
+    await this.commit(false);
   }
 
   async webSocketClose(ws) { await this.dropped(ws); }
@@ -121,7 +135,7 @@ export class Room extends DurableObject {
 
   async alarm() {
     if (!this.game) return;
-    if (Date.now() - this.game.s.touched > IDLE - 1000 && !this.game.online.size) {
+    if (Date.now() - this.game.s.touched > IDLE - 1000 && !this.game.online.size && !this.ctx.getWebSockets().some((ws) => this.meta(ws).tv && ws.readyState === 1)) {
       for (const ws of this.ctx.getWebSockets()) ws.close(4004, 'closed');
       this.game = null;
       await this.ctx.storage.deleteAll();

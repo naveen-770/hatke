@@ -149,7 +149,7 @@ function apply(s) {
     if (s.phase === 'over') { dhol(); burst(); setTimeout(burst, 600); setTimeout(burst, 1300); }
     main.scrollTop = 0;
   }
-  if (s.phase === 'ask' && s.mine?.draft && (fresh || s.mine.text !== prev?.mine?.text)) { sending = 0; tone(180, 0.16, 'sawtooth', 0.06, 120); buzz(60); say.focus({ preventScroll: true }); say.select(); }
+  if (s.phase === 'ask' && s.mine?.draft && !s.mine.checking && (fresh || s.mine.text !== prev?.mine?.text || prev.mine.checking)) { sending = 0; tone(180, 0.16, 'sawtooth', 0.06, 120); buzz(60); say.focus({ preventScroll: true }); say.select(); }
   if (s.phase === 'bomb') {
     if (prev?.phase === 'bomb' && prev.holder === me && s.holder !== me) { say.value = ''; throwing = false; sending = 0; }
     if (s.holder === me && (prev?.holder !== me || prev?.phase !== 'bomb')) { buzz([80, 40, 80]); tone(880, 0.1); tone(1320, 0.14, 'square', 0.08, 1320, 0.1); say.focus({ preventScroll: true }); }
@@ -159,7 +159,7 @@ function apply(s) {
   render();
   if (s.phase === 'ask' && fresh) say.focus({ preventScroll: true });
   // With the keyboard open there is little room, so bring "Try again" and "Ask friends to vote" into view.
-  if (s.phase === 'ask' && s.mine?.draft && s.mine.text !== (fresh ? null : prev?.mine?.text)) main.querySelector('.try')?.scrollIntoView({ block: 'end' });
+  if (s.phase === 'ask' && s.mine?.draft && (s.mine.text !== (fresh ? null : prev?.mine?.text) || s.mine.checking !== prev.mine.checking)) main.querySelector('.try, .ai')?.scrollIntoView({ block: 'end' });
 }
 
 function revealSounds(s) {
@@ -198,6 +198,18 @@ const link = () => `${location.origin}/${room}`;
 const emoRow = () => (S.me ? `<div class="emo">${EMO.map((e, i) => `<button data-a="emo" data-i="${i}" aria-label="React ${e}">${e}</button>`).join('')}</div>` : '');
 const seg = (key, opts) => `<div class="seg">${opts.map(([v, l]) => `<button data-a="set" data-k="${key}" data-v="${v}" aria-pressed="${S.set[key] === v}" ${S.canHost ? '' : 'disabled'}>${l}</button>`).join('')}</div>`;
 
+// The big screen is never a player. The first phone to join is the host and starts the games.
+const tvLobby = () => {
+  const team = S.set.mode === 'team', here = S.players.filter((p) => p.on);
+  return `<div class="tvlob"><div class="tvjoin">${qr(link())}<p>Scan with your phone</p><p class="dim">or open ${esc(location.host)} and enter</p><b>${S.code}</b></div>
+    <div class="tvside"><h2 class="big">${here.length ? `${here.length} in the room` : 'Phone nikaalo!'}</h2>
+      ${S.players.length ? `<div class="ppl">${S.players.map((p) => chip(p, (team ? 't' + p.team : '') + (since('j' + p.id) < 0.8 ? ' pop' : ''), p.id === S.host ? ' <small>host</small>' : '')).join('')}</div>` : '<p>The first phone to join becomes the host and starts the games.</p>'}
+      ${S.players.length ? `<div class="note"><b>${MODE[S.set.mode][0]}</b><br>${MODE[S.set.mode][1]}<br><small>${setLine()}</small></div><p class="dim">${here.length < 2 ? 'Waiting for more friends to join' : `${nm(S.host)} picks the game and starts it from their phone`}</p>` : ''}</div></div>`;
+};
+// Scores so far, always in view on the big screen between questions.
+const standings = () => { const ps = [...S.players].sort((a, b) => b.score - a.score); return `<div class="stands late" aria-label="Scores so far">${ps.map((p, i) => `<span class="p ${S.mode === 'team' ? 't' + p.team : ''}">${i + 1}. <i>${AV[p.av]}</i>${esc(p.name)} <b>${p.score}</b></span>`).join('')}</div>`; };
+const big = () => innerWidth >= 900 && innerHeight >= 500 && !matchMedia('(pointer:coarse)').matches;
+
 const PEN = { off: 'no penalty', dare: 'dares', sip: 'sips' };
 const setLine = () => [S.set.mode === 'bomb' ? '' : `${S.set.rounds} questions, ${S.set.secs} sec`, S.set.mode === 'ulta' ? '' : S.set.packs.length === Object.keys(PACK).length ? 'all topics' : `${S.set.packs.length} topics`, PEN[S.set.penalty]].filter(Boolean).join(', ');
 const setSheet = () => `<h2>Settings</h2><div class="set">${S.canHost ? '' : '<p class="dim">Only the host can change these.</p>'}
@@ -206,7 +218,8 @@ const setSheet = () => `<h2>Settings</h2><div class="set">${S.canHost ? '' : '<p
   <div><h3>Penalty for the round's loser</h3>${seg('penalty', [['off', 'None'], ['dare', 'Dare'], ['sip', 'Sip or paani']])}</div><button class="btn" data-a="close">Done</button></div>`;
 const screens = {
   home() {
-    return `<div class="home"><div class="poster">${BOMB}<h1>हटके</h1><p>Give the answer nobody else will.</p></div>
+    const screen = big() ? `<div class="astv"><button class="btn" data-a="tv">${room ? `Show room ${room} on this screen` : 'Use this as the TV screen'}</button><p>For a laptop or TV. It only shows the game: everyone plays on their phone.</p></div><p class="or">or play on this device</p>` : '';
+    return `<div class="home"><div class="poster">${BOMB}<h1>हटके</h1><p>Give the answer nobody else will.</p></div>${screen}
       <div><label for="name">Your name</label><input class="field" id="name" maxlength="14" autocomplete="off" value="${esc(myName)}" placeholder="What do friends call you?"></div>
       <div class="avs" role="group" aria-label="Pick your avatar">${AV.map((a, i) => `<button data-a="av" data-i="${i}" aria-pressed="${i === myAv}" aria-label="Avatar ${i + 1}">${a}</button>`).join('')}</div>
       ${room ? `<button class="btn" data-a="join">Join room ${room}</button><button class="btn alt" data-a="other">Not this room</button>`
@@ -217,6 +230,7 @@ const screens = {
     return `<div class="center"><h2 class="big">Arre!</h2><p>${esc(dead.msg)}</p><button class="btn" data-a="${dead.code === 'moved' ? 'reload' : 'home'}">${dead.code === 'moved' ? 'Play here instead' : 'Back to start'}</button></div>`;
   },
   lobby() {
+    if (tv) return tvLobby();
     const team = S.set.mode === 'team';
     const n = S.players.filter((p) => p.on).length;
     const kick = (p) => (S.canHost && p.id !== S.me && S.me ? `<button data-a="kick" data-id="${p.id}" aria-label="Remove ${esc(p.name)}">×</button>` : '');
@@ -238,10 +252,11 @@ const screens = {
     const m = S.mine;
     const done = S.players.filter((p) => p.done).length;
     return `<div class="stackv askv">${question(S.q, last ? 'Final question: triple points' : `Question ${S.round} of ${S.total}`)}
-      ${m?.draft ? `<div class="said try"><p>Not on our list. Check it, or type another:</p><b>${esc(m.text)}</b><div class="row"><button data-a="retry">Try again</button><button data-a="keep">${S.players.filter((p) => p.on).length > 1 ? 'Ask friends to vote' : 'Skip this one'}</button></div></div>`
-    : m ? `<div class="said"><p>${m.unknown ? 'Your friends will vote on this' : `Locked in${m.dbl ? ' with 2x' : ''}`}</p><b>${esc(m.name || m.text)}</b></div>` : ''}
+      ${m?.checking ? `<div class="said ai" role="status"><p>AI is checking<i></i><i></i><i></i></p><b>${esc(m.text)}</b></div>`
+    : m?.draft ? `<div class="said try"><p>${m.why ? `AI says no: ${esc(m.why)}` : 'Not on our list. Check it, or type another:'}</p><b>${esc(m.text)}</b><div class="row"><button data-a="retry">Try again</button><button data-a="keep">${S.players.filter((p) => p.on).length > 1 ? 'Ask friends to vote' : 'Skip this one'}</button></div></div>`
+    : m ? `<div class="said"><p>${m.unknown ? 'Your friends will vote on this' : `${m.ai ? 'AI says yes! ' : ''}Locked in${m.dbl ? ' with 2x' : ''}`}</p><b>${esc(m.name || m.text)}</b></div>` : ''}
       ${S.mates?.length ? `<div class="note"><b>Your team said</b><br>${S.mates.map((x) => `${esc(P(x.id).name)}: ${esc(x.text)}`).join('<br>')}</div>` : ''}
-      <div class="wait"><p>${done} of ${S.players.filter((p) => p.on || p.done).length} answered</p>${edge()}</div></div>`;
+      <div class="wait">${tv ? '<p class="tell">Type your answer on your phone</p>' : ''}<p>${done} of ${S.players.filter((p) => p.on || p.done).length} answered</p>${edge()}</div></div>`;
   },
   vote() {
     return `<div class="stackv">${question(S.q, 'Is it right? And how rare?')}<ul class="rows one ballot">${S.pending.map((x, i) => `<li class="r" style="--i:${i}"><span class="av">${AV[P(x.pid).av]}</span><div><b>${esc(x.text)}</b><span>${nm(x.pid)}, ${x.n} voted</span></div>${!S.me || x.pid === S.me ? '' : `<div class="rate" role="group" aria-label="Vote on ${esc(x.text)}">${[['Nahi', 0], ['Theek hai', 40], ['Hatke', 70], ['Ekdum!', 100]].map(([l, n], d) => `<button data-a="vote" data-id="${x.pid}" data-d="${d}" aria-pressed="${x.my === d}">${l}<small>${n * S.mult}</small></button>`).join('')}</div>`}</li>`).join('')}</ul>${nextBtn()}</div>`;
@@ -256,7 +271,7 @@ const screens = {
       body = `<ul class="rows one">${[...by].map(([t, rs], i) => `<li class="r grp ${rs[0].pts <= 0 ? 'zero' : i ? '' : 'deep'}" style="--i:${i * 2}"><div><b>${esc(t)}</b><span class="faces">${rs.map((r) => `<span><i>${AV[P(r.pid).av]}</i>${nm(r.pid)}</span>`).join('')}</span></div><span class="pts">${rs[0].pts > 0 ? '+' : ''}${rs[0].pts}</span></li>`).join('')}</ul>`;
     } else {
       const list = [...R.rows].reverse().map((r, i) => {
-        const why = r.clash ? `Same as ${r.clash.map(nm).join(', ')}` : r.no ? 'Not accepted' : r.voted ? `Friends said ${TIER[r.tier].toLowerCase()}` : TIER[r.tier];
+        const why = r.clash ? `Same as ${r.clash.map(nm).join(', ')}` : r.no ? (r.why ? `AI said no: ${esc(r.why)}` : 'Not accepted') : r.ai ? `AI says ${TIER[r.tier].toLowerCase()}` : r.voted ? `Friends said ${TIER[r.tier].toLowerCase()}` : TIER[r.tier];
         const x = r.dbl ? (r.won ? ', 2x worked' : ', 2x failed') : r.spare ? ', not counted' : '';
         return `<li class="r ${r.pts <= 0 ? 'zero' : r.tier === 3 ? 'deep' : ''} ${S.mode === 'team' ? 't' + P(r.pid).team : ''}" style="--i:${i}"><span class="av">${AV[P(r.pid).av]}</span><div><b>${esc(r.text)}</b><span>${nm(r.pid)}: ${why}${x}</span></div><span class="pts">${r.pts > 0 ? '+' : ''}${r.pts}</span></li>`;
       }).join('');
@@ -264,7 +279,7 @@ const screens = {
       body = `<div class="wells">${wells}</div>${S.mode === 'team' ? `<div class="late">${teams(R)}</div>` : ''}<ul class="rows">${list}</ul>`;
     }
     return `<div class="stackv" style="--T:${T}s">${question(S.q)}${R.all ? '<h2 class="big" style="text-align:center">Ek dimaag!</h2>' : ''}${body}
-      <div class="late stackv">${pen(R.penalty)}${R.missed?.length ? `<div class="note"><b>Hatke answers you missed</b><br>${R.missed.map(esc).join(', ')}</div>` : ''}${emoRow()}</div>${nextBtn()}</div>`;
+      ${tv ? standings() : ''}<div class="late stackv notes">${tv ? R.rows.filter((r) => r.why).map((r) => `<div class="note"><b>AI said no to ${esc(r.text)}:</b> ${esc(r.why)}</div>`).join('') : ''}${pen(R.penalty)}${R.missed?.length ? `<div class="note"><b>Hatke answers you missed</b><br>${R.missed.map(esc).join(', ')}</div>` : ''}${emoRow()}</div>${nextBtn()}</div>`;
   },
   pick() {
     if (S.picker === S.me) return `<div class="stackv"><h2 class="big" style="text-align:center">Bhoot ji, pick one</h2>${S.options.map((o, i) => `<button class="btn" data-a="cat" data-i="${i}">${esc(o.text)}${o.letter ? `, ${o.letter.toUpperCase()} se` : ''}</button>`).join('')}</div>`;
@@ -276,10 +291,10 @@ const screens = {
   bomb() {
     const mine = S.holder === S.me, l = S.last, meP = P(S.me), ghost = S.me && !meP.lives;
     let line = 'Go!';
-    if (l) line = l.card ? `${nm(l.pid)} used ${CARD[l.card][0]}` : l.busted ? `Jhooth! "${esc(l.name)}" came back` : `${nm(l.pid)} said ${esc(l.name)}${l.life ? ' and won a life' : ''}${l.known ? '' : ' (not on our list)'}`;
-    if (mine && S.warn) line = 'Not on our list! Try another, or:';
+    if (l) line = l.card ? `${nm(l.pid)} used ${CARD[l.card][0]}` : l.busted && l.ai ? `AI says no to "${esc(l.name)}": ${esc(l.why)}` : l.busted ? `Jhooth! "${esc(l.name)}" came back` : `${nm(l.pid)} said ${esc(l.name)}${l.life ? ' and won a life' : ''}${l.job ? ' (AI is checking)' : l.ai ? ', AI says yes!' : l.known ? '' : ' (not on our list)'}`;
+    if (mine && S.warn) line = S.warnWhy ? `AI says no: ${esc(S.warnWhy)}. Try another, or:` : 'Not on our list! Try another, or:';
     const acts = [];
-    if (l && !l.known && l.pid !== S.me && S.me) acts.push(`<button class="jh" data-a="jhooth" ${l.mine ? 'disabled' : ''}>Jhooth! ${l.no}/${l.need}</button>`);
+    if (l && !l.known && !l.job && l.pid !== S.me && S.me) acts.push(`<button class="jh" data-a="jhooth" ${l.mine ? 'disabled' : ''}>Jhooth! ${l.no}/${l.need}</button>`);
     if (mine && S.card && !throwing) acts.push(`<button data-a="card">${CARD[S.card][0]}: ${CARD[S.card][1]}</button>`);
     if (mine && throwing) S.players.filter((p) => p.lives && p.on && p.id !== S.me).forEach((p) => acts.push(`<button data-a="throw" data-id="${p.id}">${AV[p.av]} ${esc(p.name)}</button>`));
     if (mine && S.warn) acts.unshift(`<button class="jh" data-a="sure">Send "${esc(S.warn)}" anyway</button>`);
@@ -338,6 +353,7 @@ for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => { if (
 function render() {
   const key = dead ? 'dead' : !S ? (joined ? 'load' : 'home') : S.phase;
   let html = key === 'load' ? '<p class="load">Joining…</p>' : screens[key]();
+  if (tv && S && !(document.fullscreenElement && ac?.state === 'running')) html += '<button class="btn tvfull" data-a="full">Full screen with sound</button>';
   if (tv && S && S.phase !== 'lobby') html += `<div class="tvq">${qr(link())}${S.code}</div>`;
   if (html !== lastHtml && !press) {
     drawn = { p: S?.phase, r: S?.round };
@@ -445,6 +461,11 @@ const actions = {
     b.disabled = true;
     try { const r = await fetch('/api/new', { method: 'POST' }); const j = await r.json(); if (!j.code) throw 0; room = j.code; enter(); } catch { toast('Could not make a room. Check your internet.'); b.disabled = false; }
   },
+  async tv(b) {
+    saveMe(); b.disabled = true;
+    try { if (!room) { const j = await (await fetch('/api/new', { method: 'POST' })).json(); if (!j.code) throw 0; room = j.code; } location.href = `/tv/${room}${location.search}`; } catch { toast('Could not make a room. Check your internet.'); b.disabled = false; }
+  },
+  async full() { wakeAudio(); try { await document.documentElement.requestFullscreen(); } catch { /* not allowed here */ } setTimeout(render, 150); },
   join: enter, code: doJoinCode,
   other() { saveMe(); room = ''; history.replaceState(null, '', '/' + location.search); render(); },
   home() { location.href = '/'; }, reload() { location.reload(); },
@@ -499,4 +520,7 @@ main.addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; if (e.t
 const vv = window.visualViewport;
 if (vv) { const fit = () => { if (vv.scale > 1.01) return; document.body.style.height = vv.height + 'px'; scrollTo(0, 0); }; vv.addEventListener('resize', fit); fit(); }
 
-if (tv && room) { joined = true; render(); connect(); } else render();
+document.addEventListener('fullscreenchange', () => { if (tv) render(); });
+let wide = big(); addEventListener('resize', () => { if (!S && wide !== big()) { wide = big(); saveMe(); render(); } });
+
+if (tv && room) { joined = true; render(); connect(); keepAwake(); } else render();

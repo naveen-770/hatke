@@ -10,7 +10,7 @@ export default {
     if (url.pathname === '/api/new' && req.method === 'POST') {
       for (let i = 0; i < 6; i++) {
         const code = newCode();
-        const r = await env.ROOM.get(env.ROOM.idFromName(code)).fetch('https://room/init?code=' + code);
+        const r = await env.ROOM.get(env.ROOM.idFromName(code)).fetch('https://room/init?code=' + code + (url.searchParams.has('noai') ? '&noai' : ''));
         if (r.ok) return Response.json({ code });
       }
       return Response.json({ error: 'Try again' }, { status: 503 });

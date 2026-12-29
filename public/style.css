@@ -110,6 +110,8 @@ body.hot .q .letter{background:var(--yel);color:var(--dark)}
 .r button[aria-pressed=true]{background:var(--dark);color:var(--paper);box-shadow:none}
 @keyframes in{from{opacity:0;transform:translateY(12px)}}
 .try{display:grid;gap:10px}
+.ai i{display:inline-block;width:6px;height:6px;margin-left:5px;border-radius:50%;background:currentColor;animation:think 1s infinite}.ai i:nth-child(2){animation-delay:.15s}.ai i:nth-child(3){animation-delay:.3s}
+@keyframes think{50%{opacity:.2}}
 .try button{border-radius:12px;font-weight:800;padding:0 12px;background:var(--dark);color:var(--paper)}
 .try button+button{background:var(--green);color:#fff}
 .ballot .r{flex-wrap:wrap}
@@ -236,3 +238,21 @@ dialog h2{font-size:32px;margin-bottom:14px}
 @media(min-width:720px){.modes{grid-template-columns:repeat(4,1fr)}}
 @media(max-height:560px){.try{scroll-margin-bottom:10px}.askv .wait{margin-top:0}.circle{width:100%;aspect-ratio:auto;margin:0;display:flex;align-items:center;justify-content:center;gap:12px}.seat{display:none}.mid{position:static}.fly{position:static;margin:0;flex:none}.wait .lip{display:none}.try{gap:6px;padding:8px 12px}.try b{font-size:20px}.arena{gap:8px}main{padding-top:10px;padding-bottom:12px}.q{padding:12px}.q h2{font-size:26px}.who{font-size:30px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition:none!important}}
+/* Laptop or TV as the shared screen */
+.astv{display:grid;gap:6px;text-align:center}.astv p{margin:0}.or{text-align:center;opacity:.8;margin:0}
+.tvlob{display:grid;grid-template-columns:minmax(300px,1fr) 1.3fr;gap:48px;align-items:center;min-height:76vh}
+.tv .tvlob{margin-right:-120px}
+.tvjoin{background:var(--paper);color:var(--dark);border-radius:24px;padding:24px;text-align:center}
+.tvjoin svg{width:min(100%,46vh);display:block;margin:0 auto 8px}.tvjoin p{margin:0;font-weight:700;font-size:24px}.tvjoin .dim{font-size:18px;color:inherit}
+.tvjoin b{font-size:72px;line-height:1.1;letter-spacing:.12em}
+.tvside{display:grid;gap:22px}.tvside .big{text-align:left}.tvside p{margin:0}
+.tvfull{position:fixed;right:20px;top:14px;width:auto;padding:0 20px;font-size:18px;min-height:46px;z-index:6}
+.stands{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}.stands b{color:var(--yel);margin-left:6px}
+.tv .askv .q{padding:34px 24px;margin-top:5vh}.tv .askv .q h2{font-size:clamp(48px,6vw,92px);line-height:1.1}.tv .askv .q small{font-size:24px}
+.tv .tell{font-size:28px;font-weight:700}
+.tv .askv .st i{width:92px;height:92px;line-height:92px;font-size:60px}.tv .askv .st{width:122px}.tv .askv .st small{font-size:24px}
+.tv .wells .well{height:max(290px,49vh)}
+.tv .notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;align-items:start}.tv .notes .note{padding:10px 14px;font-size:18px;line-height:1.3}
+.tv .stackv:has(>.stands){gap:12px}
+.stands .t1 b{color:inherit}
+.tv .wells:has(.w1) .well{height:max(250px,39vh)}

@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev --port 8799",
-    "test": "node --test test/match.test.js test/human.test.js test/rules.test.js test/evening.test.js test/sim.test.js",
+    "test": "node --test test/match.test.js test/human.test.js test/rules.test.js test/judge.test.js test/evening.test.js test/sim.test.js",
     "stress": "node test/stress.js",
     "deploy": "wrangler deploy"
   },

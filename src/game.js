@@ -10,6 +10,7 @@ const GRACE = 600;
 const MAX_TEXT = 80;
 const RETRY = 8000; // time to try again after "not on our list"
 const MAX_USED = 1200;
+const CHECKS = { hatke: 4, team: 4, bomb: 3 }; // AI checks one player can use on one question
 
 const BANK = parseBank(BANK_TEXT);
 const LETTER = letterRounds(BANK);
@@ -40,7 +41,52 @@ export class Game {
     };
   }
 
-  constructor(s) { this.s = s; this.online = new Set(); }
+  constructor(s) { this.s = s; this.online = new Set(); this.ai = false; this.jobs = []; }
+
+  // Puts an unlisted answer in line for the AI judge. The room sends it off and calls verdict() with the reply.
+  // Returns 0 when there is no AI, or this player has used their checks, and then only the friends decide.
+  job(pid, typed) {
+    const g = this.s.g;
+    g.checks ||= {};
+    if (!this.ai || (g.checks[pid] || 0) >= CHECKS[g.mode]) return 0;
+    g.checks[pid] = (g.checks[pid] || 0) + 1;
+    const id = this.s.jobs = (this.s.jobs || 0) + 1;
+    this.jobs.push({ id, pid, q: this.q, text: typed, bomb: g.mode === 'bomb' });
+    return id;
+  }
+
+  // v is null when the AI was slow or down: then everything works as if there were no AI.
+  verdict(job, v, now = Date.now()) {
+    const s = this.s, g = s.g;
+    if (!g || !s.players[job.pid]) return;
+    const listed = v?.ok && job.q.answers.find((a) => clean(a.name) === clean(v.name));
+    if (listed) v = { ...v, name: listed.name, tier: listed.tier };
+    if (g.mode === 'bomb') return this.bombVerdict(job, v, now);
+    const a = g.answers?.[job.pid];
+    if (!a || a.job !== job.id || !['ask', 'vote'].includes(s.phase)) return;
+    delete a.job;
+    if (!v) return { changed: true };
+    if (!v.ok) {
+      a.why = v.why || 'Does not fit';
+      if (s.phase === 'ask' && a.draft) s.deadline = Math.max(s.deadline, Math.min(g.latest, now + RETRY));
+      return { changed: true };
+    }
+    const good = { ...a, name: v.name, tier: v.tier, ai: true };
+    delete good.unknown; delete good.draft;
+    const mate = g.mode === 'team' && s.phase === 'ask' && this.mateSaid(job.pid, good);
+    if (mate) { delete g.answers[job.pid]; return { changed: true, toast: `${s.players[mate].name} already said that. Try another.`, bad: true }; }
+    g.answers[job.pid] = good;
+    if (s.phase === 'vote') {
+      g.pending = g.pending.filter((x) => x.pid !== job.pid);
+      if (!g.pending.length) this.reveal(now);
+    }
+    return { changed: true };
+  }
+
+  mateSaid(pid, ans) {
+    const { s } = this, team = s.players[pid].team;
+    return this.ids().find((id) => id !== pid && s.players[id].team === team && s.g.answers[id] && this.clash(s.g.answers[id], ans));
+  }
 
   // ---------- people ----------
   join(m) {
@@ -269,6 +315,7 @@ export class Game {
     s.g.round++;
     s.g.qid = q.id;
     s.g.answers = {};
+    s.g.checks = {};
     s.g.pending = null;
     s.g.result = null;
     s.phase = 'ask';
@@ -298,12 +345,12 @@ export class Game {
       if (r.wrongLetter) return { toast: `It has to start with ${this.q.letter.toUpperCase()}.`, bad: true };
       if (r.a) { ans.name = r.a.name; ans.tier = r.a.tier; } else { ans.unknown = true; ans.draft = true; }
       if (g.mode === 'team') {
-        const team = s.players[pid].team;
-        const mate = this.ids().find((id) => id !== pid && s.players[id].team === team && g.answers[id] && this.clash(g.answers[id], ans));
+        const mate = this.mateSaid(pid, ans);
         if (mate) return { toast: `${s.players[mate].name} already said that. Try another.`, bad: true };
       }
       if (g.mode === 'hatke' && m.dbl && g.round < g.total && !g.doubled[pid]) ans.dbl = true;
     }
+    if (ans.draft) { const id = this.job(pid, t); if (id) ans.job = id; }
     g.answers[pid] = ans;
     // Not on the list: leave time to type another one, but never hold everyone up for more than 10 extra seconds.
     if (ans.draft) s.deadline = Math.max(s.deadline, Math.min(g.latest, now + RETRY));
@@ -320,14 +367,16 @@ export class Game {
     return { changed: true };
   }
 
-  clash(a, b) { return a.name || b.name ? a.name === b.name : sameAnswer(a.text, b.text); }
+  clash(a, b) { return (a.name || b.name) && !a.ai && !b.ai ? a.name === b.name : sameAnswer(a.name || a.text, b.name || b.text); }
 
   lock(now) {
     const s = this.s;
     const g = s.g;
     if (g.mode === 'ulta') return this.reveal(now);
     const ids = Object.keys(g.answers);
-    const unknown = ids.filter((id) => g.answers[id].unknown && !ids.some((o) => o !== id && this.clash(g.answers[o], g.answers[id])));
+    // The AI said no and the player did not ask for a vote.
+    for (const id of ids) if (g.answers[id].draft && g.answers[id].why) g.answers[id].no = true;
+    const unknown = ids.filter((id) => g.answers[id].unknown && !g.answers[id].no && !ids.some((o) => o !== id && this.clash(g.answers[o], g.answers[id])));
     if (!unknown.length || this.here().length < 2) {
       unknown.forEach((id) => { g.answers[id].no = true; });
       return this.reveal(now);
@@ -375,8 +424,8 @@ export class Game {
         const twins = ids.filter((o) => o !== pid && this.clash(g.answers[o], a));
         const row = { pid, text: a.name || a.text, tier: a.tier ?? null, pts: 0, dbl: a.dbl };
         if (twins.length) row.clash = twins;
-        else if (a.no || a.tier == null) row.no = true;
-        else { row.pts = POINTS[a.tier] * mult; row.voted = a.voted; }
+        else if (a.no || a.tier == null) { row.no = true; if (a.draft && a.why) row.why = a.why; }
+        else { row.pts = POINTS[a.tier] * mult; row.voted = a.voted; row.ai = a.ai; }
         rows.push(row);
       }
       if (g.mode === 'hatke') {
@@ -458,7 +507,7 @@ export class Game {
     s.g.qid = id;
     s.g.round++;
     this.useQuestion(this.q);
-    Object.assign(s.g, { said: [], rejected: [], last: null, warn: null, puffed: [], heat: 0, ext: 0, options: null, picker: null, turn: 0 });
+    Object.assign(s.g, { said: [], checks: {}, rejected: [], last: null, warn: null, puffed: [], heat: 0, ext: 0, options: null, picker: null, turn: 0 });
     s.phase = 'get';
     s.deadline = now + 4000;
   }
@@ -493,27 +542,70 @@ export class Game {
     const r = this.lookup(this.q, t);
     if (r.wrongLetter) return { toast: `Must start with ${this.q.letter.toUpperCase()}!`, bad: true };
     const name = r.a?.name;
-    if (g.said.some((x) => (name ? x.name === name : !x.known && sameAnswer(x.name, t)))) return { toast: 'Already said!', bad: true };
+    if (g.said.some((x) => (name && !x.ai ? x.name === name : (!x.known || x.ai) && sameAnswer(x.name, name || t)))) return { toast: 'Already said!', bad: true };
     if (!name && g.rejected.some((x) => sameAnswer(x, t))) return { toast: 'They called jhooth on that one!', bad: true };
-    if (!name && !m.sure && !(g.warn?.turn === g.turn && sameAnswer(g.warn.text, t))) {
+    const sure = m.sure || (g.warn?.turn === g.turn && sameAnswer(g.warn.text, t));
+    const job = !name && !sure && this.job(pid, t);
+    if (job) {
+      // The bomb moves on at once. If the AI then says no, it comes straight back.
+      g.said.push({ pid, name: t, known: false, tier: null, job });
+      g.last = { pid, name: t, known: false, tier: null, no: [], job };
+      s.players[pid].score += 10;
+      this.pass(this.nextAlive(pid), now);
+      g.fuse = Math.max(g.fuse, now + 3200); // nobody blows up while the AI is still thinking
+      return { changed: true };
+    }
+    if (!name && !sure) {
       g.warn = { turn: g.turn, text: t };
       return { changed: true };
     }
     g.said.push({ pid, name: name || t, known: !!name, tier: r.a?.tier ?? null });
     g.last = { pid, name: name || t, known: !!name, tier: r.a?.tier ?? null, no: [] };
     s.players[pid].score += name ? POINTS[r.a.tier] : 10;
-    let toast = null;
-    if (r.a?.tier === 3 && g.lives[pid] < g.max && !g.healed[pid]) { g.healed[pid] = true; g.lives[pid]++; g.last.life = true; toast = 'Ekdum hatke! You won back a life.'; }
-    else if (r.a?.tier >= 2 && !g.cards[pid]) { g.cards[pid] = pick(CARDS); toast = 'Hatke! You got a new card.'; }
+    const toast = this.prize(pid, r.a?.tier, g.last);
     this.pass(this.nextAlive(pid), now);
     return { changed: true, toast };
+  }
+
+  prize(pid, tier, last) {
+    const g = this.s.g;
+    if (tier === 3 && g.lives[pid] < g.max && !g.healed[pid]) { g.healed[pid] = true; g.lives[pid]++; last.life = true; return 'Ekdum hatke! You won back a life.'; }
+    if (tier >= 2 && !g.cards[pid]) { g.cards[pid] = pick(CARDS); return 'Hatke! You got a new card.'; }
+    return null;
+  }
+
+  bombVerdict(job, v, now) {
+    const s = this.s, g = s.g, { pid } = job;
+    const x = s.phase === 'bomb' && g.said.find((y) => y.job === job.id);
+    if (!x) return;
+    const last = g.last?.job === job.id ? g.last : null; // null: the next player has already answered
+    delete x.job;
+    if (last) delete last.job;
+    if (!v) return { changed: true }; // friends can call jhooth, as always
+    if (v.ok && g.said.some((y) => y !== x && sameAnswer(y.name, v.name))) v = { ok: false, why: 'Already said' };
+    if (v.ok) {
+      const now_ = { name: v.name, tier: v.tier, known: true, ai: true };
+      Object.assign(x, now_);
+      if (last) Object.assign(last, now_);
+      s.players[pid].score += POINTS[v.tier] - 10;
+      return { changed: true, toast: this.prize(pid, v.tier, last || {}) };
+    }
+    g.said = g.said.filter((y) => y !== x);
+    s.players[pid].score -= 10;
+    if (last && g.lives[pid] > 0) {
+      const why = v.why || 'Does not fit';
+      g.last = { pid, name: x.name, busted: true, ai: true, why, known: true, no: [] };
+      this.pass(pid, now, 4500);
+      if (why !== 'Already said') g.warn = { turn: g.turn, text: x.name, why };
+    }
+    return { changed: true };
   }
 
   jhooth(pid, now) {
     const s = this.s;
     const g = s.g;
     const l = g?.last;
-    if (s.phase !== 'bomb' || !l || l.known || l.pid === pid || l.no.includes(pid)) return;
+    if (s.phase !== 'bomb' || !l || l.known || l.job || l.pid === pid || l.no.includes(pid)) return;
     l.no.push(pid);
     const jury = this.here().filter((id) => id !== l.pid).length;
     if (l.no.length * 2 >= jury && g.lives[l.pid] > 0) {
@@ -587,7 +679,7 @@ export class Game {
       if (pid) out.card = g.cards[pid] || null;
       if (s.phase === 'bomb') Object.assign(out, {
         heat: g.heat, turn: g.turn, puffed: g.puffed.includes(pid), said: g.said.slice(-6).map((x) => x.name),
-        warn: pid === g.holder && g.warn?.turn === g.turn ? g.warn.text : null,
+        warn: pid === g.holder && g.warn?.turn === g.turn ? g.warn.text : null, warnWhy: pid === g.holder && g.warn?.turn === g.turn ? g.warn.why || null : null,
         last: g.last && { ...g.last, no: g.last.no.length, mine: g.last.no.includes(pid), need: Math.max(1, Math.ceil(this.here().filter((id) => id !== g.last.pid).length / 2)) },
       });
       if (s.phase === 'boom') out.boom = g.boom;
@@ -598,7 +690,7 @@ export class Game {
     out.teamScore = g.teamScore;
     if (pid) {
       const a = g.answers?.[pid];
-      out.mine = a ? { text: a.text, name: a.name || null, unknown: !!a.unknown, draft: !!a.draft, dbl: !!a.dbl } : null;
+      out.mine = a ? { text: a.text, name: a.name || null, unknown: !!a.unknown, draft: !!a.draft, dbl: !!a.dbl, checking: !!a.job && !!a.draft, why: a.why || null, ai: !!a.ai } : null;
       out.canDouble = g.mode === 'hatke' && !g.doubled[pid] && g.round < g.total;
       if (g.mode === 'team' && s.phase === 'ask') out.mates = this.ids().filter((id) => id !== pid && s.players[id]?.team === s.players[pid]?.team && g.answers?.[id])
         .map((id) => ({ id, text: g.answers[id].name || g.answers[id].text }));

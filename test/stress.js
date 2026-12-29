@@ -75,7 +75,7 @@ class Bot {
 
 const t0 = Date.now();
 const rooms = await Promise.all(Array.from({ length: ROOMS }, async () => {
-  const code = GIVEN || (await (await fetch(URL_ + '/api/new', { method: 'POST' })).json()).code;
+  const code = GIVEN || (await (await fetch(URL_ + '/api/new?noai', { method: 'POST' })).json()).code;
   const bots = [];
   for (let i = 0; i < N; i++) { bots.push(new Bot(code, i)); await wait(20); }
   for (let k = 0; k < 100 && !bots.every((b) => b.s || b.fatal); k++) await wait(100);
