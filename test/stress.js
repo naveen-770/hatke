@@ -61,7 +61,7 @@ class Bot {
     } else if (s.phase === 'vote') {
       await wait(300 + Math.random() * 900);
       if (same()) for (const x of s.pending) if (x.pid !== s.me) this.tx({ t: 'vote', r, id: x.pid, d: Math.floor(Math.random() * 4) });
-    } else if (s.phase === 'reveal' && s.canHost) { await wait(700); if (same()) this.tx({ t: 'next', r }); }
+    } else if (['reveal', 'boom'].includes(s.phase) && s.canHost) { await wait(700); if (same()) this.tx({ t: 'next', r }); }
     else if (s.phase === 'pick' && s.picker === s.me) { await wait(300); this.tx({ t: 'cat', i: 0 }); }
     else if (s.phase === 'bomb') {
       if (s.last && !s.last.known && s.last.pid !== s.me && Math.random() < 0.7) setTimeout(() => this.tx({ t: 'jhooth' }), 100 + Math.random() * 300);

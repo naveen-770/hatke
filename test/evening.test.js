@@ -73,10 +73,9 @@ function evening(chaos) {
             else if (chance(0.002)) act(id, { t: 'phoonk' });
           }
         }
-        if (['reveal'].includes(g.s.phase) && g.s.phase + g.s.g.round === key && host()) {
-          if (chaos && !paused && chance(0.01)) { act(host(), { t: 'pause' }); paused = clock + 20e3; } // doing a dare
-          if (g.s.deadline === null && clock > paused) act(host(), { t: 'pause' });
-          if (clock >= plan.next && g.s.deadline) act(host(), { t: 'next', r: g.s.g.round, p: 'reveal' });
+        if (['reveal', 'boom'].includes(g.s.phase) && g.s.phase + g.s.g.round === key && host()) {
+          if (chaos && !paused && chance(0.01)) paused = clock + 20e3; // doing a dare
+          if (clock >= (plan.next ||= clock + 7e3) && clock > paused) act(host(), { t: 'next', r: g.s.g.round, p: g.s.phase });
         }
         if (chaos && g.s.phase !== 'over') {
           if (chance(0.0015) && g.online.size > 1) { const id = pick([...g.online]); g.online.delete(id); back.push({ id, at: clock + between(3e3, 90e3) }); g.settle(); }
@@ -88,7 +87,6 @@ function evening(chaos) {
         clock += 250;
         const w = g.nextWake();
         if (w && w <= clock) { g.tick(clock); g.settle(); }
-        if (g.s.phase === 'reveal' && g.s.deadline === null && !g.online.size) bored.push(1);
       }
       (took[mode] ||= []).push((clock - began) / 60e3);
       for (const p of Object.values(g.s.players)) assert.ok(Number.isFinite(p.score));

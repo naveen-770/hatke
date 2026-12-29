@@ -407,7 +407,12 @@ function podium(ps) {
 }
 const pen = (p) => (p ? `<div class="note"><b>${nm(p.pid)}:</b> ${esc(p.text)}</div>` : '');
 const teams = (R) => `<div class="versus">${[0, 1].map((t) => `<div>${t ? 'Yellow' : 'Blue'} team<b>${S.teamScore[t]}</b>${R ? `+${R.gain[t]} this round` : ''}</div>`).join('')}</div>`;
-const nextBtn = () => (S.canHost ? `<div class="row">${S.phase !== 'vote' ? `<button class="btn alt" data-a="pause">${S.deadline ? 'Pause' : 'Resume'}</button>` : ''}<button class="btn alt" data-a="next">${S.phase === 'vote' ? 'Finish voting' : S.phase === 'boom' ? 'Next round' : S.round >= S.total ? 'Final scores' : 'Next question'}</button></div>` : '');
+// Results stay up until the host moves on. If the host's phone is away, everyone gets the button.
+const nextBtn = () => {
+  const label = S.phase === 'vote' ? 'Finish voting' : S.phase === 'boom' ? (S.players.filter((p) => p.lives).length > 1 ? 'Next round' : 'See the winner') : S.round >= S.total ? 'Final scores' : 'Next question';
+  if (S.canHost) return `<div class="foot"><button class="btn" data-a="next">${label}</button></div>`;
+  return S.phase === 'vote' ? '' : `<p class="dim late" style="text-align:center">${P(S.host).on ? `Waiting for ${nm(S.host)} to tap ${label}` : `Anyone can tap ${label}`}</p>`;
+};
 const ring = () => { const o = S.order.map(P).filter((p) => p.id); const rest = S.players.filter((p) => !S.order.includes(p.id)); return `<div class="ring">${[...o, ...rest].map((p) => chip(p, `${p.id === S.holder && S.phase !== 'boom' ? 'hold' : ''} ${p.lives ? '' : 'out'}`, p.lives ? ` <span class="dots" aria-label="${p.lives} lives">${'●'.repeat(p.lives)}</span>` : '')).join('')}</div>`; };
 
 let lastHtml = '', scene = '', drawn = {}, press = 0;
@@ -581,7 +586,7 @@ const actions = {
   team() { tx({ t: 'team' }); }, shuffle() { tx({ t: 'team', shuffle: true }); },
   kick(b) { if (confirm(`Remove ${P(b.dataset.id).name}?`)) tx({ t: 'kick', id: b.dataset.id }); },
   start() { tx({ t: 'start' }); }, lobby() { $('menu').close(); tx({ t: 'lobby' }); },
-  next() { tx({ t: 'next', ...drawn }); }, pause() { tx({ t: 'pause' }); },
+  next() { tx({ t: 'next', ...drawn }); },
   vote(b) { tx({ t: 'vote', r: drawn.r, id: b.dataset.id, d: +b.dataset.d }); },
   retry() { say.focus(); say.select(); }, keep() { tx({ t: 'keep', r: S.round, dbl }); },
   sure() { if (S.warn) tx({ t: 'answer', r: S.round, text: S.warn, sure: true }); },

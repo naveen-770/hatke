@@ -126,3 +126,16 @@ test('bomb: a locked phone or a late friend gets in until the first bomb bursts'
   assert.equal(new Set(g.s.g.order).size, g.s.g.order.length);
   g.s.g.round = 2; assert.equal(g.s.g.lives[add(4)], 0, 'too late: a bhoot');
 });
+
+test('results wait for the host, or for anyone when the host is away', () => {
+  for (const mode of ['hatke', 'ulta', 'team', 'bomb']) {
+    const { g, ids } = party(mode, 4);
+    if (mode === 'bomb') { if (g.s.phase !== 'bomb') g.advance(Date.now()); g.boom(Date.now()); } else while (g.s.phase !== 'reveal') g.advance(Date.now());
+    const { phase } = g.s, round = g.s.g.round, next = { t: 'next', r: round, p: phase };
+    assert.equal(g.nextWake(), null);
+    g.tick(Date.now() + 3600e3); assert.equal(g.s.phase, phase, 'an hour later it still waits');
+    const other = ids.find((id) => id !== g.s.host);
+    g.act(other, next); assert.equal(g.s.phase, phase, 'only the host moves on');
+    g.online.delete(g.s.host); g.act(other, next); assert.notEqual(g.s.phase, phase, 'anyone can when the host is away');
+  }
+});

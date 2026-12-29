@@ -185,7 +185,6 @@ export class Game {
       case 'lobby': if (!host) return; s.phase = 'lobby'; s.g = null; s.deadline = null; return ok;
       case 'next': if (!host || !['reveal', 'vote', 'boom'].includes(s.phase) || m.r !== s.g.round || (m.p && m.p !== s.phase)) return; // m.p: a double tap on "Finish voting" must not also skip the results
         this.advance(now); return ok;
-      case 'pause': if (!host || !['reveal', 'boom'].includes(s.phase)) return; s.deadline = s.deadline ? null : now + 8000; return ok;
       case 'answer': return s.g?.mode === 'bomb' ? this.bombAnswer(pid, m, now) : this.answer(pid, m, now);
       case 'keep': return this.keep(pid, m, now);
       case 'vote': return this.vote(pid, m);
@@ -452,8 +451,7 @@ export class Game {
     const low = rows.length ? rows.filter((r) => r.pts === rows[0].pts) : [];
     if (low.length && low.length < rows.length) g.result.penalty = this.penalty(pick(low).pid);
     s.phase = 'reveal';
-    // Hatke and Team Dive first show everyone sinking into the well, which takes about four seconds.
-    s.deadline = now + (g.mode === 'ulta' ? 11000 : 15000) + Math.min(6000, rows.length * 700);
+    s.deadline = null; // waits for the host to press Next
   }
 
   penalty(pid) {
@@ -650,7 +648,7 @@ export class Game {
     g.boom.missed = shuffle(this.q.answers.filter((a) => a.tier < 3 && !known.has(a.name)).slice()).slice(0, 4).map((a) => a.name);
     if (g.lives[v] <= 0) g.holder = this.nextAlive(v);
     s.phase = 'boom';
-    s.deadline = now + (g.boom.penalty ? 15000 : 7000); // time for the dare; the host can also pause
+    s.deadline = null; // waits for the host to press Next, so there is time for the dare
   }
 
   // ---------- what each phone sees ----------
