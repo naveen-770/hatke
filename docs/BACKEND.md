@@ -93,7 +93,7 @@ flowchart TD
 
 **3. Friends' vote.** Friends decide whether it counts and how rare it is.
 
-In **Sutli Bomb** the bomb moves on at once and the AI checks in the background. If it says no, the bomb comes back. In **Ulta Hatke**, when time is up, one call asks the AI which answers mean the same thing (brush and toothbrush). It can only join answers, and if it has not replied in 4 seconds the game scores by spelling. With two players both always score the same, so they get one shared result ("2 out of 7 matched") instead of a tie.
+In **Sutli Bomb** the bomb moves on at once and the AI checks in the background. If it says no, the bomb comes back. In **Ulta Hatke**, when time is up, our own lists join answers they know are the same (aam and mango). Then one call asks the AI about the rest. It can only join answers, and never two that our lists have as different answers (Coke and Pepsi). If the AI has not replied in 1.5 seconds a second call goes out, and after 4 seconds the game scores without it. When the lists already settle every answer, the AI is not asked. With two players both always score the same, so they get one shared result ("2 out of 7 matched") instead of a tie.
 
 | Rarity | Points |
 |---|---|

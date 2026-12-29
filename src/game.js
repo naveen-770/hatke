@@ -1,6 +1,6 @@
 import BANK_TEXT from './bank.txt';
 import ULTA_TEXT from './ulta.txt';
-import { parseBank, matchAnswer, sameAnswer, cluster, shortId, clean, POINTS } from './match.js';
+import { parseBank, matchAnswer, sameAnswer, cluster, lists, shortId, clean, POINTS } from './match.js';
 
 export const MAX_PLAYERS = 15;
 export const PACKS = ['bolly', 'cricket', 'khana', 'jagah', 'itihas', 'ghar', 'world'];
@@ -16,6 +16,7 @@ const MATCH_WAIT = 4500; // the longest an Ulta Hatke result waits for the AI
 const CHECKS = { hatke: 4, team: 4, bomb: 3 }; // AI checks one player can use on one question
 
 const BANK = parseBank(BANK_TEXT);
+const known = lists(BANK);
 // "Best pizza topping | Name a pizza topping" marks two questions as the same one, so a room only gets one of them.
 const ULTA = ULTA_TEXT.split(/\r?\n/).filter(Boolean).map((l) => l.split('|').map((x) => x.trim())).map(([q, like]) => ({ id: 'u:' + q, q, like, pack: 'ulta', answers: [] }));
 const ALL = [...BANK, ...ULTA];
@@ -419,7 +420,8 @@ export class Game {
     const g = s.g;
     if (g.mode === 'ulta') {
       const said = this.said();
-      if (!this.ai || said.length < 2) return this.reveal(now);
+      const open = said.some((x, i) => said.slice(i + 1).some((y) => !this.apart(x, y)));
+      if (!this.ai || !open) return this.reveal(now); // nothing left to ask
       g.matching = s.jobs = (s.jobs || 0) + 1;
       g.shown = said.map((x) => x.text);
       this.jobs.push({ id: g.matching, match: true, q: this.q, texts: g.shown });
@@ -440,11 +442,21 @@ export class Game {
     s.deadline = now + 10000 + 3000 * unknown.length;
   }
 
-  // Ulta Hatke answers grouped by spelling, in the order the AI is shown them.
+  // Ulta Hatke answers grouped by spelling and by our own lists (aam and mango), in the order the AI is shown them.
   said() {
     const s = this.s;
-    return cluster(Object.keys(s.g.answers).filter((id) => s.players[id]).map((pid) => ({ pid, text: s.g.answers[pid].text })));
+    const out = [];
+    for (const gr of cluster(Object.keys(s.g.answers).filter((id) => s.players[id]).map((pid) => ({ pid, text: s.g.answers[pid].text })))) {
+      const home = out.find((x) => this.pairs(x, gr).includes(true) && !this.apart(x, gr));
+      if (home) home.pids.push(...gr.pids); else out.push(gr);
+    }
+    return out;
   }
+
+  pairs(x, y) { const t = (pid) => this.s.g.answers[pid].text; return x.pids.flatMap((a) => y.pids.map((b) => known(t(a), t(b)))); }
+
+  // Our lists have them as two different answers (Coke and Pepsi), so nothing may join them.
+  apart(x, y) { return this.pairs(x, y).includes(false); }
 
   vote(pid, m) {
     const s = this.s;
@@ -470,8 +482,11 @@ export class Game {
           const found = [...new Set(list.map((i) => groups.find((gr) => gr.text === g.shown[i])).filter(Boolean))];
           if (found.length < 2) continue;
           found.sort((a, b) => b.pids.length - a.pids.length);
-          for (const gr of found.slice(1)) found[0].pids.push(...gr.pids);
-          groups = groups.filter((gr) => gr === found[0] || !found.includes(gr));
+          for (const gr of found.slice(1)) {
+            if (this.apart(found[0], gr)) continue;
+            found[0].pids.push(...gr.pids);
+            groups = groups.filter((x) => x !== gr);
+          }
         }
       }
       const all = groups.length === 1 && ids.length >= 3;
