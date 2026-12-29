@@ -1,0 +1,146 @@
+// Turns the text bank into questions and matches messy Hinglish spelling to answers.
+
+export const POINTS = [20, 40, 70, 100];
+export const TIERS = ['Sabko pata hai', 'Theek hai', 'Hatke!', 'Ekdum hatke!'];
+
+const SMALL = new Set(['the', 'a', 'an', 'ka', 'ki', 'ke', 'of', 'and', 'ji']);
+
+export function clean(s) {
+  return String(s).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/&/g, ' and ').replace(/['’.]/g, '').replace(/[^a-z0-9\u0900-\u0dff]+/g, ' ').trim();
+}
+
+// Folds the many ways people romanise Hindi into one shape: "Dilwaale" = "dilwale".
+export function fold(s) {
+  let words = clean(s).split(' ').filter(Boolean);
+  const kept = words.filter((w) => !SMALL.has(w));
+  if (kept.length) words = kept;
+  return words.join('')
+    .replace(/ph/g, 'f').replace(/w/g, 'v').replace(/z/g, 'j').replace(/x/g, 'ks')
+    .replace(/ck/g, 'k').replace(/q/g, 'k').replace(/c(?!h)/g, 'k')
+    .replace(/([bdgjkpt])h/g, '$1').replace(/chh/g, 'ch').replace(/sh/g, 's')
+    .replace(/ee|ea|ie|ey|ei/g, 'i').replace(/oo|ou/g, 'u').replace(/ai|ay/g, 'e').replace(/y/g, 'i')
+    .replace(/(.)\1+/g, '$1').replace(/([aeiou])h(?![aeiou])/g, '$1');
+}
+
+export function distance(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev2 = null;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    let best = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      let v = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + cost);
+      if (prev2 && i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, prev2[j - 2] + 1);
+      row.push(v);
+      if (v < best) best = v;
+    }
+    if (best > max) return max + 1;
+    prev2 = prev;
+    prev = row;
+  }
+  return prev[b.length];
+}
+
+const digits = (s) => s.replace(/\D/g, '');
+const slack = (n) => (n <= 4 ? 0 : n <= 8 ? 1 : 2);
+
+export function similar(a, b) {
+  if (a === b) return true;
+  if (digits(a) !== digits(b)) return false;
+  const max = slack(Math.min(a.length, b.length));
+  return max > 0 && a[0] === b[0] && distance(a, b, max) <= max;
+}
+
+export function parseBank(text) {
+  const lines = text.split(/\r?\n/).filter((l) => l && l[0] !== '#');
+  const out = [];
+  for (let i = 0; i < lines.length; i += 5) {
+    const [pack, q] = lines[i].slice(1).split('|');
+    const answers = [];
+    const seen = new Set();
+    for (let t = 0; t < 4; t++) {
+      for (const item of lines[i + 1 + t].split(';')) {
+        const names = item.split('=').map((x) => x.trim()).filter(Boolean);
+        if (!names.length || seen.has(fold(names[0]))) continue;
+        names.forEach((n) => seen.add(fold(n)));
+        answers.push({ name: names[0], tier: t, keys: names.map(fold) });
+      }
+    }
+    out.push({ id: q, pack, q, answers });
+  }
+  return out;
+}
+
+export const startsWith = (name, letter) => clean(name)[0] === letter;
+
+// "Name a cricketer starting with K": every big category also yields harder letter rounds.
+export function letterRounds(bank) {
+  const skip = /every day|midnight|road|kitchen|wedding|memory|chakna|bar$/;
+  const out = [];
+  for (const base of bank) {
+    if (skip.test(base.q)) continue;
+    const by = {};
+    for (const a of base.answers) {
+      const c = clean(a.name)[0];
+      if (/[a-z]/.test(c || '')) (by[c] ||= []).push(a);
+    }
+    for (const [c, answers] of Object.entries(by)) {
+      if (answers.length < 9) continue;
+      out.push({ id: base.q + '#' + c, pack: base.pack, q: base.q, letter: c, answers });
+    }
+  }
+  return out;
+}
+
+export function matchAnswer(question, text) {
+  const f = fold(text);
+  if (!f) return null;
+  for (const a of question.answers) if (a.keys.includes(f)) return a;
+  let best = null;
+  let bestD = 9;
+  let tie = false;
+  for (const a of question.answers) {
+    for (const k of a.keys) {
+      if (k[0] !== f[0] || digits(k) !== digits(f)) continue;
+      const max = slack(Math.min(k.length, f.length));
+      if (!max) continue;
+      const d = distance(f, k, max);
+      if (d > max) continue;
+      if (d < bestD) { best = a; bestD = d; tie = false; } else if (d === bestD && a !== best) tie = true;
+    }
+  }
+  return tie ? null : best;
+}
+
+const SAME = [
+  ['chai', 'tea'], ['whisky', 'whiskey'], ['biryani', 'briyani'], ['phone', 'mobile', 'my phone'],
+  ['hello', 'helo', 'hallo'], ['haan', 'haan bol', 'bol'], ['ddlj', 'dilwale dulhania le jayenge'], ['bangalore', 'bengaluru', 'blr'],
+  ['mumbai', 'bombay'], ['delhi', 'new delhi'], ['peanuts', 'moongfali', 'masala peanuts'], ['csk', 'chennai super kings', 'chennai'],
+  ['mi', 'mumbai indians'], ['rcb', 'royal challengers bangalore', 'royal challengers bengaluru'], ['kkr', 'kolkata knight riders'],
+  ['sachin', 'sachin tendulkar', 'tendulkar'], ['virat', 'virat kohli', 'kohli'], ['dhoni', 'ms dhoni', 'mahi'], ['srk', 'shah rukh khan', 'shahrukh khan'],
+  ['modi', 'narendra modi'], ['gandhi', 'mahatma gandhi', 'gandhiji'], ['pani puri', 'golgappa', 'puchka'], ['winter', 'winters', 'sardi'], ['summer', 'garmi'],
+  ['monsoon', 'rainy', 'rainy season', 'rain', 'baarish'], ['maths', 'math', 'mathematics'], ['mom', 'mummy', 'mother', 'maa', 'mumma'], ['dad', 'papa', 'father'],
+  ['instagram', 'insta'], ['cheese', 'extra cheese'], ['egg', 'eggs', 'anda'], ['traffic', 'traffic tha', 'stuck in traffic', 'traffic jam'],
+  ['gym', 'going to the gym', 'join gym', 'gym jana'], ['pink', 'gulabi'], ['red', 'laal'], ['yellow', 'peela'], ['green', 'hara'], ['blue', 'neela'],
+  ['dog', 'kutta'], ['monkey', 'bandar'], ['donkey', 'gadha'], ['sunday', 'itwar'], ['food', 'khana'], ['sleep', 'so jao', 'sleeping'], ['k3g', 'kabhi khushi kabhie gham'],
+  ['money', 'paisa', 'paise'], ['height', 'their height'], ['shaadi kab', 'shaadi kab karoge', 'shaadi kab hai', 'when are you getting married', 'shaadi kab kar rahe ho'],
+];
+const sameKey = new Map();
+SAME.forEach((g) => g.forEach((w) => sameKey.set(fold(w), fold(g[0]))));
+const root = (s) => { const f = fold(s) || clean(s) || String(s).trim(); return sameKey.get(f) || f; };
+
+export const sameAnswer = (a, b) => { const x = root(a), y = root(b); return !!x && similar(x, y); };
+
+// Groups free-text answers for Ulta Hatke. items: [{pid, text}]
+export function cluster(items) {
+  const groups = [];
+  for (const it of items) {
+    const g = groups.find((x) => sameAnswer(x.text, it.text));
+    if (g) g.pids.push(it.pid);
+    else groups.push({ text: it.text, pids: [it.pid] });
+  }
+  return groups.sort((a, b) => b.pids.length - a.pids.length);
+}

@@ -1,0 +1,562 @@
+import BANK_TEXT from './bank.txt';
+import ULTA_TEXT from './ulta.txt';
+import { parseBank, letterRounds, matchAnswer, sameAnswer, cluster, startsWith, fold, clean, POINTS } from './match.js';
+
+export const MAX_PLAYERS = 15;
+export const PACKS = ['bolly', 'cricket', 'khana', 'jagah', 'itihas', 'ghar', 'world'];
+const MODES = ['hatke', 'bomb', 'ulta', 'team'];
+const CARDS = ['reverse', 'skip', 'throw'];
+const GRACE = 600;
+
+const BANK = parseBank(BANK_TEXT);
+const LETTER = letterRounds(BANK);
+const ULTA = ULTA_TEXT.split(/\r?\n/).filter(Boolean).map((q) => ({ id: 'u:' + q, q, pack: 'ulta', answers: [] }));
+const BY_ID = new Map([...BANK, ...LETTER, ...ULTA].map((q) => [q.id, q]));
+
+const DARES = [
+  'Do your best Shah Rukh pose until the next round.', 'Speak only in film dialogues for one round.', 'Let the group pick your next WhatsApp status.',
+  'Sing two lines of the last song you played.', 'Imitate someone in this room. They must guess who.', 'Talk like a news anchor until the next round.',
+  'Show the last photo in your gallery.', 'Do ten seconds of naagin dance.', 'Give a compliment to the person on your left.',
+  'Say the alphabet backwards from M.', 'Do your school principal impression.', 'Get everyone a glass of water.',
+  'Commentate on the next round like a cricket match.', 'Tell the group your worst haircut story.', 'Hold a plank until someone laughs.',
+];
+const SIPS = ['Ek sip. Paani bhi chalega.', 'Do chhote sip, ya ek glass paani.', 'Pick a friend: you both take a sip of anything.', 'Paani break. Finish a glass of water.', 'Ek sip, phir ek chakna.'];
+
+const rnd = (n) => Math.floor(Math.random() * n);
+const pick = (a) => a[rnd(a.length)];
+const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const text = (s, n) => String(s ?? '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+
+export class Game {
+  static fresh(code) {
+    return {
+      code, host: null, phase: 'lobby', deadline: null, touched: Date.now(), seq: 1, players: {}, used: [], g: null,
+      set: { mode: 'hatke', rounds: 7, secs: 25, packs: [...PACKS], penalty: 'off' },
+    };
+  }
+
+  constructor(s) { this.s = s; this.online = new Set(); }
+
+  // ---------- people ----------
+  join(m) {
+    const s = this.s;
+    const token = text(m.token, 64);
+    if (token.length < 8) return { error: 'Please reload the page.', code: 'token' };
+    let p = Object.values(s.players).find((x) => x.token === token);
+    const name = text(m.name, 14);
+    const av = Number.isInteger(m.av) && m.av >= 0 && m.av < 12 ? m.av : 0;
+    if (!p) {
+      if (Object.keys(s.players).length >= MAX_PLAYERS) {
+        const gone = Object.values(s.players).find((x) => !this.online.has(x.id));
+        if (!gone || s.phase !== 'lobby') return { error: `This room is full (${MAX_PLAYERS} players).`, code: 'full' };
+        delete s.players[gone.id];
+      }
+      p = { id: 'p' + s.seq++, token, name: this.uniqueName(name || 'Mehmaan'), av, team: 0, score: 0 };
+      p.team = this.teamSizes()[0] <= this.teamSizes()[1] ? 0 : 1;
+      s.players[p.id] = p;
+      if (s.g?.mode === 'bomb') s.g.lives[p.id] = 0;
+      if (!s.host || !s.players[s.host]) s.host = p.id;
+    } else if (s.phase === 'lobby' && name && name !== p.name) {
+      p.name = this.uniqueName(name, p.id);
+      p.av = av;
+    }
+    return { pid: p.id };
+  }
+
+  uniqueName(name, self) {
+    const taken = new Set(Object.values(this.s.players).filter((p) => p.id !== self).map((p) => p.name.toLowerCase()));
+    if (!taken.has(name.toLowerCase())) return name;
+    for (let i = 2; ; i++) if (!taken.has(`${name} ${i}`.toLowerCase())) return `${name} ${i}`;
+  }
+
+  teamSizes() { const n = [0, 0]; for (const p of Object.values(this.s.players)) n[p.team]++; return n; }
+  // If the host's phone sleeps, anyone can press the host buttons so the party never gets stuck.
+  canHost(pid) { return pid === this.s.host || !this.online.has(this.s.host); }
+  ids() { return Object.keys(this.s.players); }
+  here() { return this.ids().filter((id) => this.online.has(id)); }
+
+  remove(pid) {
+    const s = this.s;
+    delete s.players[pid];
+    const g = s.g;
+    if (g) {
+      if (g.answers) delete g.answers[pid];
+      if (g.mode === 'bomb') {
+        const wasHolder = g.holder === pid;
+        const next = wasHolder ? this.nextAlive(pid) : null;
+        g.order = g.order.filter((x) => x !== pid);
+        delete g.lives[pid];
+        if (g.last?.pid === pid) g.last = null;
+        if (wasHolder) g.holder = next;
+        if (this.alive().length <= 1 && s.phase !== 'over') this.over();
+      }
+    }
+    if (s.host === pid) s.host = this.here()[0] || this.ids()[0] || null;
+  }
+
+  // ---------- messages ----------
+  act(pid, m) {
+    const s = this.s;
+    const now = Date.now();
+    const host = this.canHost(pid);
+    const ok = { changed: true };
+    switch (m.t) {
+      case 'leave': this.remove(pid); return { kicked: pid, changed: true };
+      case 'kick': if (!host || !s.players[m.id] || m.id === pid) return; this.remove(m.id); return { kicked: m.id, changed: true };
+      case 'set': if (!host || s.phase !== 'lobby') return; this.settings(m.set || {}); return ok;
+      case 'team':
+        if (s.phase !== 'lobby') return;
+        if (m.shuffle && host) shuffle(this.ids()).forEach((id, i) => { s.players[id].team = i % 2; });
+        else s.players[pid].team = 1 - s.players[pid].team;
+        return ok;
+      case 'start': if (!host || !['lobby', 'over'].includes(s.phase)) return; return this.start();
+      case 'lobby': if (!host) return; s.phase = 'lobby'; s.g = null; s.deadline = null; return ok;
+      case 'next': if (!host || !['reveal', 'vote'].includes(s.phase) || m.r !== s.g.round) return; this.advance(now); return ok;
+      case 'pause': if (!host || s.phase !== 'reveal') return; s.deadline = s.deadline ? null : now + 8000; return ok;
+      case 'answer': return s.g?.mode === 'bomb' ? this.bombAnswer(pid, m, now) : this.answer(pid, m, now);
+      case 'vote': return this.vote(pid, m);
+      case 'jhooth': return this.jhooth(pid, now);
+      case 'card': return this.card(pid, m, now);
+      case 'phoonk': return this.phoonk(pid, now);
+      case 'cat':
+        if (s.phase !== 'pick' || s.g.picker !== pid || !s.g.options[m.i]) return;
+        this.showCategory(s.g.options[m.i], now); return ok;
+    }
+  }
+
+  settings(x) {
+    const t = this.s.set;
+    if (MODES.includes(x.mode)) t.mode = x.mode;
+    if ([5, 7, 10].includes(x.rounds)) t.rounds = x.rounds;
+    if ([15, 25, 40].includes(x.secs)) t.secs = x.secs;
+    if (['off', 'dare', 'sip'].includes(x.penalty)) t.penalty = x.penalty;
+    if (Array.isArray(x.packs)) { const p = PACKS.filter((k) => x.packs.includes(k)); if (p.length) t.packs = p; }
+  }
+
+  // ---------- questions ----------
+  question(mode) {
+    const s = this.s;
+    let pool;
+    if (mode === 'ulta') pool = ULTA;
+    else {
+      const inPack = (q) => s.set.packs.includes(q.pack);
+      const letters = Math.random() < 0.28;
+      pool = (letters ? LETTER : BANK).filter(inPack);
+      if (mode === 'bomb') pool = pool.filter((q) => q.answers.length >= (letters ? 14 : 30));
+      const asked = s.g?.asked || [];
+      const freshBase = pool.filter((q) => !asked.includes(q.q));
+      if (freshBase.length) pool = freshBase;
+      if (!pool.length) pool = BANK.filter(inPack);
+    }
+    const seen = new Set(s.used);
+    let left = pool.filter((q) => !seen.has(q.id));
+    if (!left.length) {
+      const ids = new Set(pool.map((q) => q.id));
+      s.used = s.used.filter((id) => !ids.has(id));
+      left = pool;
+    }
+    return pick(left);
+  }
+  useQuestion(q) { this.s.used.push(q.id); if (this.s.used.length > 450) this.s.used.shift(); this.s.g.asked.push(q.q); }
+  get q() { return BY_ID.get(this.s.g.qid); }
+
+  // ---------- starting ----------
+  start() {
+    const s = this.s;
+    const mode = s.set.mode;
+    const n = this.here().length;
+    if (mode !== 'hatke' && n < 2) return { toast: 'You need at least 2 players for this one.', bad: true };
+    if (mode === 'team') {
+      const t = [0, 0]; this.here().forEach((id) => t[s.players[id].team]++);
+      if (!t[0] || !t[1]) return { toast: 'Both teams need at least one player.', bad: true };
+    }
+    for (const p of Object.values(s.players)) p.score = 0;
+    s.g = { mode, round: 0, asked: [], total: mode === 'bomb' ? null : s.set.rounds };
+    if (mode === 'bomb') {
+      // Fewer lives in a big group, so nobody waits long as a ghost. Rare answers can win one extra.
+      const lives = n > 8 ? 1 : n > 4 ? 2 : 3;
+      Object.assign(s.g, { order: shuffle(this.here()), lives: {}, cards: {}, healed: {}, dir: 1, holder: null, max: lives + 1 });
+      for (const id of this.ids()) s.g.lives[id] = 0;
+      for (const id of s.g.order) { s.g.lives[id] = lives; s.g.cards[id] = pick(CARDS); }
+      s.g.holder = s.g.order[0];
+    } else {
+      s.g.doubled = {};
+      s.g.teamScore = [0, 0];
+    }
+    s.phase = 'intro';
+    s.deadline = Date.now() + 5000;
+    return { changed: true };
+  }
+
+  // ---------- timers ----------
+  nextWake() {
+    const s = this.s;
+    if (s.phase === 'bomb') { const g = s.g; return Math.min(...g.heats.filter((h) => h > g.seen), g.fuse); }
+    if (!s.deadline) return null;
+    return s.deadline + (s.phase === 'ask' ? GRACE : 0);
+  }
+  tick(now) {
+    const w = this.nextWake();
+    if (!w || w > now + 5) return;
+    if (this.s.phase === 'bomb') {
+      const g = this.s.g;
+      if (now >= g.fuse) return this.boom(now);
+      g.seen = now;
+      g.heat = g.heats.filter((h) => h <= now).length;
+      return;
+    }
+    this.advance(now);
+  }
+
+  advance(now) {
+    const s = this.s;
+    switch (s.phase) {
+      case 'intro': return s.g.mode === 'bomb' ? this.nextCategory(now) : this.ask(now);
+      case 'ask': return this.lock(now);
+      case 'vote': return this.reveal(now);
+      case 'reveal': return s.g.round >= s.g.total ? this.over() : this.ask(now);
+      case 'boom': return this.alive().length <= 1 ? this.over() : this.nextCategory(now);
+      case 'pick': return this.showCategory(pick(s.g.options), now);
+      case 'get': return this.light(now);
+    }
+  }
+
+  // Called after every change: ends a round early once everyone has answered or voted.
+  settle() {
+    const s = this.s;
+    const now = Date.now();
+    if (s.phase === 'ask') {
+      const here = this.here();
+      if (here.length && here.every((id) => s.g.answers[id])) s.deadline = Math.min(s.deadline, now + 900 - GRACE);
+    } else if (s.phase === 'vote') {
+      const here = this.here();
+      if (here.length && here.every((id) => s.g.pending.every((x) => x.pid === id || x.v[id] !== undefined))) s.deadline = Math.min(s.deadline, now + 300);
+    }
+  }
+
+  // ---------- Hatke, Ulta, Team ----------
+  ask(now) {
+    const s = this.s;
+    const q = this.question(s.g.mode);
+    this.useQuestion(q);
+    s.g.round++;
+    s.g.qid = q.id;
+    s.g.answers = {};
+    s.g.pending = null;
+    s.g.result = null;
+    s.phase = 'ask';
+    s.deadline = now + s.set.secs * 1000;
+  }
+
+  lookup(q, t) {
+    if (q.letter && !startsWith(t, q.letter)) {
+      const whole = matchAnswer(q, t);
+      return whole ? { a: whole } : { wrongLetter: true };
+    }
+    return { a: matchAnswer(q, t) };
+  }
+
+  answer(pid, m, now) {
+    const s = this.s;
+    const g = s.g;
+    if (s.phase !== 'ask' || m.r !== g.round || now > s.deadline + GRACE) return { toast: 'Time up!', bad: true };
+    const t = text(m.text, 50);
+    if (!t || (g.mode !== 'ulta' && clean(t).length < 2)) return { toast: 'Type an answer first.', bad: true };
+    const old = g.answers[pid];
+    if (old && !(old.unknown && g.mode !== 'ulta')) return { toast: 'Your answer is locked.', bad: true };
+    const ans = { text: t };
+    if (g.mode !== 'ulta') {
+      const r = this.lookup(this.q, t);
+      if (r.wrongLetter) return { toast: `It has to start with ${this.q.letter.toUpperCase()}.`, bad: true };
+      if (r.a) { ans.name = r.a.name; ans.tier = r.a.tier; } else ans.unknown = true;
+      if (g.mode === 'team') {
+        const team = s.players[pid].team;
+        const mate = this.ids().find((id) => id !== pid && s.players[id].team === team && g.answers[id] && this.clash(g.answers[id], ans));
+        if (mate) return { toast: `${s.players[mate].name} already said that. Try another.`, bad: true };
+      }
+      if (g.mode === 'hatke' && (m.dbl || old?.dbl) && g.round < g.total && !g.doubled[pid]) ans.dbl = true;
+    }
+    g.answers[pid] = ans;
+    return { changed: true };
+  }
+
+  clash(a, b) { return a.name || b.name ? a.name === b.name : sameAnswer(a.text, b.text); }
+
+  lock(now) {
+    const s = this.s;
+    const g = s.g;
+    if (g.mode === 'ulta') return this.reveal(now);
+    const ids = Object.keys(g.answers);
+    const unknown = ids.filter((id) => g.answers[id].unknown && !ids.some((o) => o !== id && this.clash(g.answers[o], g.answers[id])));
+    if (!unknown.length || this.here().length < 2) {
+      unknown.forEach((id) => { g.answers[id].no = true; });
+      return this.reveal(now);
+    }
+    g.pending = unknown.map((pid) => ({ pid, text: g.answers[pid].text, v: {} }));
+    s.phase = 'vote';
+    s.deadline = now + 9000 + 2500 * unknown.length;
+  }
+
+  vote(pid, m) {
+    const s = this.s;
+    if (s.phase !== 'vote' || m.r !== s.g.round) return;
+    const x = s.g.pending.find((p) => p.pid === m.id);
+    if (!x || x.pid === pid) return;
+    x.v[pid] = m.yes ? 1 : 0;
+    return { changed: true };
+  }
+
+  reveal(now) {
+    const s = this.s;
+    const g = s.g;
+    const ids = Object.keys(g.answers).filter((id) => s.players[id]);
+    const rows = [];
+    if (g.mode === 'ulta') {
+      const groups = cluster(ids.map((pid) => ({ pid, text: g.answers[pid].text })));
+      const all = groups.length === 1 && ids.length >= 3;
+      for (const gr of groups) for (const pid of gr.pids) {
+        const pts = ids.length < 2 ? 0 : Math.round((100 * (gr.pids.length - 1)) / (ids.length - 1)) + (all ? 50 : 0);
+        rows.push({ pid, text: gr.text, pts, n: gr.pids.length });
+      }
+      g.result = { rows, all };
+    } else {
+      if (s.phase === 'vote') for (const x of g.pending) {
+        const v = Object.values(x.v);
+        const yes = v.filter(Boolean).length;
+        const a = g.answers[x.pid];
+        if (!a) continue;
+        if (yes > 0 && yes * 2 >= v.length) { a.name = null; a.tier = 2; a.voted = true; } else a.no = true;
+      }
+      const mult = g.round === g.total ? 3 : 1;
+      for (const pid of ids) {
+        const a = g.answers[pid];
+        const twins = ids.filter((o) => o !== pid && this.clash(g.answers[o], a));
+        const row = { pid, text: a.name || a.text, tier: a.tier ?? null, pts: 0, dbl: a.dbl };
+        if (twins.length) row.clash = twins;
+        else if (a.no || a.tier == null) row.no = true;
+        else { row.pts = POINTS[a.tier] * mult; row.voted = a.voted; }
+        rows.push(row);
+      }
+      if (g.mode === 'hatke') {
+        const top = Math.max(0, ...rows.map((r) => r.pts));
+        for (const r of rows) if (r.dbl) {
+          g.doubled[r.pid] = true;
+          r.won = r.pts > 0 && r.pts === top;
+          r.pts = r.won ? r.pts * 2 : -50;
+        }
+      }
+      if (g.mode === 'team') {
+        const active = [0, 1].map((t) => this.ids().filter((id) => s.players[id].team === t && (this.online.has(id) || g.answers[id])).length);
+        const k = Math.max(1, Math.min(...active));
+        const gain = [0, 1].map((t) => {
+          const mine = rows.filter((r) => s.players[r.pid].team === t).sort((a, b) => b.pts - a.pts);
+          mine.forEach((r, i) => { if (i >= k) r.spare = true; });
+          return mine.slice(0, k).reduce((n, r) => n + r.pts, 0);
+        });
+        gain.forEach((n, t) => { g.teamScore[t] += n; });
+        g.result = { rows, gain, k };
+      } else g.result = { rows };
+      const said = new Set(rows.map((r) => r.text));
+      const deep = this.q.answers.filter((a) => a.tier >= 2 && !said.has(a.name));
+      g.result.missed = shuffle(deep.slice()).slice(0, 4).sort((a, b) => a.tier - b.tier).map((a) => a.name);
+    }
+    for (const r of rows) s.players[r.pid].score += r.pts;
+    rows.sort((a, b) => a.pts - b.pts);
+    const low = rows.length ? rows.filter((r) => r.pts === rows[0].pts) : [];
+    if (low.length && low.length < rows.length) g.result.penalty = this.penalty(pick(low).pid);
+    s.phase = 'reveal';
+    s.deadline = now + 11000 + Math.min(6000, rows.length * 700);
+  }
+
+  penalty(pid) {
+    const k = this.s.set.penalty;
+    return k === 'off' ? null : { pid, kind: k, text: pick(k === 'sip' ? SIPS : DARES) };
+  }
+
+  over() {
+    const s = this.s;
+    s.phase = 'over';
+    s.deadline = null;
+    if (s.g.mode === 'bomb') s.g.winner = this.alive()[0] || null;
+  }
+
+  // ---------- Sutli Bomb ----------
+  alive() { const g = this.s.g; return g.order.filter((id) => g.lives[id] > 0 && this.s.players[id]); }
+
+  nextAlive(from) {
+    const g = this.s.g;
+    const n = g.order.length;
+    const at = g.order.indexOf(from);
+    let fallback = null;
+    for (let i = 1; i <= n; i++) {
+      const id = g.order[(((at + g.dir * i) % n) + n) % n];
+      if (id === from || !(g.lives[id] > 0)) continue;
+      if (this.online.has(id)) return id;
+      fallback ||= id;
+    }
+    return fallback || from;
+  }
+
+  nextCategory(now) {
+    const s = this.s;
+    const g = s.g;
+    const ghosts = this.here().filter((id) => !(g.lives[id] > 0));
+    if (!ghosts.length) return this.showCategory(this.question('bomb').id, now);
+    const opts = new Set();
+    for (let i = 0; i < 20 && opts.size < 3; i++) opts.add(this.question('bomb').id);
+    g.options = [...opts];
+    g.picker = pick(ghosts);
+    s.phase = 'pick';
+    s.deadline = now + 7000;
+  }
+
+  showCategory(id, now) {
+    const s = this.s;
+    s.g.qid = id;
+    s.g.round++;
+    this.useQuestion(this.q);
+    Object.assign(s.g, { said: [], rejected: [], last: null, puffed: [], heat: 0, ext: 0, options: null, picker: null, turn: 0 });
+    s.phase = 'get';
+    s.deadline = now + 4000;
+  }
+
+  light(now) {
+    const s = this.s;
+    const g = s.g;
+    if (!this.online.has(g.holder)) g.holder = this.nextAlive(g.holder);
+    const len = (15000 + rnd(19000)) * Math.max(0.45, 0.93 ** (g.round - 1));
+    g.fuse = now + len;
+    g.heats = [0.4, 0.7, 0.88].map((x) => now + len * (x + Math.random() * 0.06 - 0.03));
+    g.seen = now;
+    s.phase = 'bomb';
+    s.deadline = null;
+    g.turn++;
+  }
+
+  pass(to, now, min = 3000) {
+    const g = this.s.g;
+    g.holder = to;
+    g.turn++;
+    // A bomb never lands on someone with no time at all, but this can only stretch the fuse a few times.
+    if (g.fuse - now < min && g.ext < 5) { g.fuse = now + min; g.ext++; }
+  }
+
+  bombAnswer(pid, m, now) {
+    const s = this.s;
+    const g = s.g;
+    if (s.phase !== 'bomb' || g.holder !== pid) return { toast: 'Wait for the bomb!', bad: true };
+    const t = text(m.text, 50);
+    if (clean(t).length < 2) return { toast: 'Type a real answer!', bad: true };
+    const r = this.lookup(this.q, t);
+    if (r.wrongLetter) return { toast: `Must start with ${this.q.letter.toUpperCase()}!`, bad: true };
+    const name = r.a?.name;
+    if (g.said.some((x) => (name ? x.name === name : !x.known && sameAnswer(x.name, t)))) return { toast: 'Already said!', bad: true };
+    if (!name && g.rejected.some((x) => sameAnswer(x, t))) return { toast: 'They called jhooth on that one!', bad: true };
+    g.said.push({ pid, name: name || t, known: !!name, tier: r.a?.tier ?? null });
+    g.last = { pid, name: name || t, known: !!name, tier: r.a?.tier ?? null, no: [] };
+    s.players[pid].score += name ? POINTS[r.a.tier] : 10;
+    let toast = null;
+    if (r.a?.tier === 3 && g.lives[pid] < g.max && !g.healed[pid]) { g.healed[pid] = true; g.lives[pid]++; g.last.life = true; toast = 'Ekdum hatke! You won back a life.'; }
+    else if (r.a?.tier >= 2 && !g.cards[pid]) { g.cards[pid] = pick(CARDS); toast = 'Hatke! You got a new card.'; }
+    this.pass(this.nextAlive(pid), now);
+    return { changed: true, toast };
+  }
+
+  jhooth(pid, now) {
+    const s = this.s;
+    const g = s.g;
+    const l = g?.last;
+    if (s.phase !== 'bomb' || !l || l.known || l.pid === pid || l.no.includes(pid)) return;
+    l.no.push(pid);
+    const jury = this.here().filter((id) => id !== l.pid).length;
+    if (l.no.length * 2 >= jury && g.lives[l.pid] > 0) {
+      g.said = g.said.filter((x) => x.name !== l.name);
+      g.rejected.push(l.name);
+      s.players[l.pid].score -= 10;
+      g.last = { pid: l.pid, name: l.name, busted: true, known: true, no: [] };
+      this.pass(l.pid, now, 4500);
+    }
+    return { changed: true };
+  }
+
+  card(pid, m, now) {
+    const s = this.s;
+    const g = s.g;
+    if (s.phase !== 'bomb' || g.holder !== pid || !g.cards[pid]) return;
+    const c = g.cards[pid];
+    let to;
+    if (c === 'throw') {
+      if (m.id === pid || !(g.lives[m.id] > 0) || !this.online.has(m.id)) return { toast: 'Pick someone who is still in.', bad: true };
+      to = m.id;
+    } else {
+      if (c === 'reverse') g.dir *= -1;
+      to = this.nextAlive(pid);
+    }
+    g.cards[pid] = null;
+    g.last = { pid, card: c, known: true, no: [] };
+    this.pass(to, now);
+    return { changed: true };
+  }
+
+  phoonk(pid, now) {
+    const s = this.s;
+    const g = s.g;
+    if (s.phase !== 'bomb' || g.lives[pid] > 0 || g.puffed.includes(pid)) return;
+    g.puffed.push(pid);
+    g.fuse = Math.max(now + 1500, g.fuse - 2500);
+    return { changed: true, toast: 'Phoonk! The fuse just got shorter.' };
+  }
+
+  boom(now) {
+    const s = this.s;
+    const g = s.g;
+    const v = g.holder;
+    g.lives[v]--;
+    g.boom = { pid: v, out: g.lives[v] <= 0, penalty: this.penalty(v) };
+    const known = new Set(g.said.map((x) => x.name));
+    g.boom.missed = shuffle(this.q.answers.filter((a) => a.tier < 3 && !known.has(a.name)).slice()).slice(0, 4).map((a) => a.name);
+    if (g.lives[v] <= 0) g.holder = this.nextAlive(v);
+    s.phase = 'boom';
+    s.deadline = now + 7000;
+  }
+
+  // ---------- what each phone sees ----------
+  view(pid) {
+    const s = this.s;
+    const g = s.g;
+    const out = {
+      code: s.code, phase: s.phase, now: Date.now(), deadline: s.deadline, me: pid, host: s.host, canHost: pid ? this.canHost(pid) : false, set: s.set,
+      players: Object.values(s.players).map((p) => ({
+        id: p.id, name: p.name, av: p.av, team: p.team, score: p.score, on: this.online.has(p.id),
+        ...(g?.answers ? { done: !!g.answers[p.id] } : {}), ...(g?.mode === 'bomb' ? { lives: g.lives[p.id] || 0 } : {}),
+      })),
+    };
+    if (!g) return out;
+    out.mode = g.mode; out.round = g.round; out.total = g.total;
+    const q = g.qid && this.q;
+    if (q && !['intro', 'pick'].includes(s.phase)) out.q = { text: q.q, letter: q.letter || null, pack: q.pack };
+    if (g.mode === 'bomb') {
+      Object.assign(out, { holder: g.holder, order: g.order, dir: g.dir, max: g.max });
+      if (pid) out.card = g.cards[pid] || null;
+      if (s.phase === 'bomb') Object.assign(out, {
+        heat: g.heat, turn: g.turn, puffed: g.puffed.includes(pid), said: g.said.slice(-6).map((x) => x.name),
+        last: g.last && { ...g.last, no: g.last.no.length, mine: g.last.no.includes(pid), need: Math.max(1, Math.ceil(this.here().filter((id) => id !== g.last.pid).length / 2)) },
+      });
+      if (s.phase === 'boom') out.boom = g.boom;
+      if (s.phase === 'pick') { out.picker = g.picker; out.options = g.options.map((id) => { const x = BY_ID.get(id); return { text: x.q, letter: x.letter || null }; }); }
+      if (s.phase === 'over') out.winner = g.winner;
+      return out;
+    }
+    out.teamScore = g.teamScore;
+    if (pid) {
+      const a = g.answers?.[pid];
+      out.mine = a ? { text: a.text, name: a.name || null, unknown: !!a.unknown, dbl: !!a.dbl } : null;
+      out.canDouble = g.mode === 'hatke' && !g.doubled[pid] && g.round < g.total;
+      if (g.mode === 'team' && s.phase === 'ask') out.mates = this.ids().filter((id) => id !== pid && s.players[id]?.team === s.players[pid]?.team && g.answers?.[id])
+        .map((id) => ({ id, text: g.answers[id].name || g.answers[id].text }));
+    }
+    if (s.phase === 'vote') out.pending = g.pending.map((x) => ({ pid: x.pid, text: x.text, n: Object.keys(x.v).length, my: pid ? x.v[pid] ?? null : null }));
+    if (s.phase === 'reveal') out.result = g.result;
+    return out;
+  }
+}

@@ -1,0 +1,154 @@
+import { DurableObject } from 'cloudflare:workers';
+import { Game, MAX_PLAYERS } from './game.js';
+
+const IDLE = 6 * 3600e3;
+
+// One Room per party. It holds the sockets, saves the state and wakes itself for timers.
+export class Room extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.rate = new WeakMap();
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+    ctx.blockConcurrencyWhile(async () => {
+      const s = await ctx.storage.get('s');
+      this.game = s ? new Game(s) : null;
+      this.syncOnline();
+    });
+  }
+
+  meta(ws) { return ws.deserializeAttachment() || {}; }
+
+  syncOnline(gone) {
+    if (!this.game) return;
+    const on = new Set();
+    for (const ws of this.ctx.getWebSockets()) {
+      const m = this.meta(ws);
+      if (ws !== gone && m.pid && ws.readyState === 1) on.add(m.pid);
+    }
+    this.game.online = on;
+  }
+
+  async fetch(req) {
+    const url = new URL(req.url);
+    if (url.pathname === '/init') {
+      if (this.game) return new Response('taken', { status: 409 });
+      this.game = new Game(Game.fresh(url.searchParams.get('code')));
+      await this.save();
+      return new Response('ok');
+    }
+    const [client, server] = Object.values(new WebSocketPair());
+    if (this.ctx.getWebSockets().length > 60) return new Response('Busy', { status: 503 });
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({});
+    if (!this.game) {
+      server.send(JSON.stringify({ t: 'fatal', code: 'noroom', msg: 'This room does not exist, or it has closed.' }));
+      server.close(4004, 'no room');
+    }
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  allowed(ws) {
+    const now = Date.now();
+    const r = this.rate.get(ws) || { n: 30, at: now };
+    r.n = Math.min(30, r.n + ((now - r.at) / 1000) * 10) - 1;
+    r.at = now;
+    this.rate.set(ws, r);
+    return r.n >= 0;
+  }
+
+  async webSocketMessage(ws, raw) {
+    if (!this.game || typeof raw !== 'string' || raw.length > 1000 || !this.allowed(ws)) return;
+    let m;
+    try { m = JSON.parse(raw); } catch { return; }
+    if (!m || typeof m !== 'object') return;
+    const meta = this.meta(ws);
+
+    if (m.t === 'sync') return ws.send(JSON.stringify({ t: 'sync', c: m.c, now: Date.now() }));
+
+    if (m.t === 'join') {
+      if (m.tv) {
+        ws.serializeAttachment({ tv: true });
+        return this.send(ws, { t: 'state', s: this.game.view(null) });
+      }
+      const r = this.game.join(m);
+      if (r.error) {
+        this.send(ws, { t: 'fatal', code: r.code, msg: r.error });
+        return ws.close(4003, 'refused');
+      }
+      for (const other of this.ctx.getWebSockets()) {
+        if (other !== ws && this.meta(other).pid === r.pid) {
+          this.send(other, { t: 'fatal', code: 'moved', msg: 'You opened the game somewhere else.' });
+          other.serializeAttachment({});
+          other.close(4001, 'moved');
+        }
+      }
+      ws.serializeAttachment({ pid: r.pid });
+      this.syncOnline();
+      this.send(ws, { t: 'you', id: r.pid });
+      return this.commit();
+    }
+
+    if (!meta.pid || !this.game.s.players[meta.pid]) return;
+
+    if (m.t === 'emo') {
+      const e = Number(m.e);
+      if (Number.isInteger(e) && e >= 0 && e < 6) this.toAll({ t: 'emo', e, id: meta.pid });
+      return;
+    }
+    const res = this.game.act(meta.pid, m) || {};
+    if (res.toast) this.send(ws, { t: 'toast', msg: res.toast, bad: !!res.bad });
+    if (res.kicked) {
+      for (const other of this.ctx.getWebSockets()) {
+        if (this.meta(other).pid !== res.kicked) continue;
+        this.send(other, { t: 'fatal', code: 'left', msg: res.kicked === meta.pid ? 'You left the room.' : 'The host removed you from the room.' });
+        other.serializeAttachment({});
+        other.close(4002, 'left');
+      }
+      this.syncOnline();
+    }
+    if (res.changed) await this.commit();
+  }
+
+  async webSocketClose(ws) { await this.dropped(ws); }
+  async webSocketError(ws) { await this.dropped(ws); }
+
+  async dropped(ws) {
+    if (!this.game) return;
+    const had = this.meta(ws).pid;
+    this.syncOnline(ws);
+    if (had) await this.commit();
+  }
+
+  async alarm() {
+    if (!this.game) return;
+    if (Date.now() - this.game.s.touched > IDLE - 1000 && !this.game.online.size) {
+      for (const ws of this.ctx.getWebSockets()) ws.close(4004, 'closed');
+      this.game = null;
+      await this.ctx.storage.deleteAll();
+      return;
+    }
+    this.game.tick(Date.now());
+    await this.commit(false);
+  }
+
+  async commit(touch = true) {
+    if (touch) this.game.s.touched = Date.now();
+    this.game.settle();
+    for (const ws of this.ctx.getWebSockets()) {
+      const m = this.meta(ws);
+      if (m.pid || m.tv) this.send(ws, { t: 'state', s: this.game.view(m.pid || null) });
+    }
+    await this.save();
+  }
+
+  async save() {
+    const next = this.game.nextWake() ?? Date.now() + IDLE;
+    this.ctx.storage.put('s', this.game.s);
+    await this.ctx.storage.setAlarm(Math.max(next, Date.now() + 1));
+  }
+
+  send(ws, o) { try { ws.send(JSON.stringify(o)); } catch { /* socket already closed */ } }
+  toAll(o) { for (const ws of this.ctx.getWebSockets()) if (this.meta(ws).pid || this.meta(ws).tv) this.send(ws, o); }
+}
+
+export { MAX_PLAYERS };

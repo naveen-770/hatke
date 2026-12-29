@@ -1,0 +1,19 @@
+{
+  "name": "hatke",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --port 8799",
+    "test": "node --test test/match.test.js test/sim.test.js",
+    "stress": "node test/stress.js",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@fontsource/modak": "^6.0.0",
+    "@fontsource/mukta": "^6.0.0",
+    "esbuild": "^0.28.2",
+    "qrcode-generator": "^2.0.4",
+    "wrangler": "^4.86.0",
+    "ws": "^8.23.4"
+  }
+}
