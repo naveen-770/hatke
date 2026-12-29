@@ -88,3 +88,19 @@ test('no question asks for a starting letter, and a room saved with one still wo
   g.s.g.qid = id + '#k';
   assert.equal(g.q.id, id);
 });
+
+test('ulta: two players get a shared result, three or more do not', () => {
+  const play = (n, same) => {
+    const { g, ids } = party('ulta', n);
+    for (let r = 0; r < 5; r++) {
+      ids.forEach((id, i) => say(g, id, same.includes(r) ? 'chai' : ['pahad', 'samosa', 'cricket'][i]));
+      g.advance(Date.now()); assert.equal(g.s.phase, 'reveal'); assert.equal(g.view(ids[0]).matched, undefined);
+      g.advance(Date.now());
+    }
+    assert.equal(g.s.phase, 'over');
+    return g.view(null);
+  };
+  assert.equal(play(2, [1, 3]).matched, 2);
+  assert.equal(play(2, []).matched, 0);
+  assert.equal(play(3, [1, 3]).matched, undefined);
+});

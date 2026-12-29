@@ -308,12 +308,12 @@ const screens = {
   },
   over() {
     const ps = [...S.players].sort((a, b) => (S.mode === 'bomb' ? (b.id === S.winner) - (a.id === S.winner) : 0) || b.score - a.score);
+    if (S.matched != null) return `<div class="stackv"><h2 class="big" style="text-align:center;color:var(--yel)">${S.matched} out of ${S.total} matched!</h2>${duo(ps)}${emoRow()}${overFoot()}</div>`;
     let head;
     if (S.mode === 'team') { const [a, b] = S.teamScore; head = a === b ? 'Barabari!' : a > b ? 'Blue team wins!' : 'Yellow team wins!'; }
     else { if (!ps.length) return '<div class="center"><h2 class="big">Sab chale gaye!</h2><p>Everyone has left the room.</p></div>'; const top = S.mode === 'bomb' ? ps.slice(0, 1) : ps.filter((p) => p.score === ps[0].score); head = top.length > 1 ? 'It is a tie!' : top[0].id === S.me ? 'You win!' : `${esc(top[0].name)} wins!`; }
     return `<div class="stackv"><h2 class="big" style="text-align:center;color:var(--yel)">${head}</h2>${S.mode === 'team' ? teams() : S.mode === 'bomb' && S.winner ? '<p class="dim" style="text-align:center">Last one standing wins, whatever the points say.</p>' : ''}
-      ${podium(ps)}<ul class="rows one">${(S.mode === 'team' ? ps : ps.slice(3)).map((p, i) => `<li class="r ${S.mode === 'team' ? 't' + p.team : ''}" style="--i:${i + 8}"><span class="av">${AV[p.av]}</span><div><b>${esc(p.name)}</b></div><span class="pts">${p.score}</span></li>`).join('')}</ul>${emoRow()}
-      ${S.canHost ? `<div class="foot stackv"><button class="btn" data-a="start">Play again</button><button class="btn alt" data-a="lobby">Change the game</button></div>` : S.me ? '<p class="dim" style="text-align:center">Waiting for the host to start another</p>' : ''}</div>`;
+      ${podium(ps)}<ul class="rows one">${(S.mode === 'team' ? ps : ps.slice(3)).map((p, i) => `<li class="r ${S.mode === 'team' ? 't' + p.team : ''}" style="--i:${i + 8}"><span class="av">${AV[p.av]}</span><div><b>${esc(p.name)}</b></div><span class="pts">${p.score}</span></li>`).join('')}</ul>${emoRow()}${overFoot()}</div>`;
   },
 };
 // The well: everyone jumps in, and the rarer the answer, the deeper they sink.
@@ -337,6 +337,13 @@ const well = (rows, T, t) => {
     return `<span class="dv ${ok ? '' : 'flop'} ${ok && r.tier === 3 ? 'gem' : ''} ${t === undefined ? '' : 't' + t} ${r.pid === S.me ? 'me' : ''}" style="left:${((i + 0.5) / rows.length) * 100}%;top:${d}%;--t:${sink(d).toFixed(2)}s"><i>${AV[P(r.pid).av]}</i><small>${nm(r.pid)}</small>${tv ? `<em>${esc(r.text)}</em><b class="late">${r.pts > 0 ? '+' : ''}${r.pts}</b>` : ''}</span>`;
   }).join('')}</div></div>`;
 };
+const overFoot = () => (S.canHost ? '<div class="foot stackv"><button class="btn" data-a="start">Play again</button><button class="btn alt" data-a="lobby">Change the game</button></div>' : S.me ? '<p class="dim" style="text-align:center">Waiting for the host to start another</p>' : '');
+// Ulta Hatke with two players: one result for both.
+function duo(ps) {
+  const x = S.matched / S.total;
+  const line = x === 1 ? 'Ek dimaag, do phone!' : x >= 0.7 ? 'Almost ek dimaag!' : x >= 0.4 ? 'Achhi jodi!' : x > 0 ? 'Thodi aur dosti chahiye!' : 'Do alag duniya!';
+  return `<div class="podium team"><div class="pod r1"><span class="crew">${ps.map((p) => `<i>${AV[p.av]}</i>`).join('')}</span>${S.matched ? GARLAND : ''}<b>${ps.map((p) => nm(p.id)).join(' + ')}</b><div class="blk">${S.matched} / ${S.total}</div></div></div><p class="lead" style="text-align:center">${line}</p>`;
+}
 // Top three on a podium. In Team Dive the whole winning team stands together.
 function podium(ps) {
   if (S.mode === 'team') {

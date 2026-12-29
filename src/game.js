@@ -399,6 +399,7 @@ export class Game {
         const pts = ids.length < 2 ? 0 : Math.round((100 * (gr.pids.length - 1)) / (ids.length - 1)) + (all ? 50 : 0);
         rows.push({ pid, text: gr.text, pts, n: gr.pids.length });
       }
+      if (groups.length === 1 && ids.length > 1) g.matched = (g.matched || 0) + 1;
       g.result = { rows, all };
     } else {
       if (s.phase === 'vote') for (const x of g.pending) {
@@ -686,6 +687,9 @@ export class Game {
     if (s.phase === 'vote') out.pending = g.pending.map((x) => ({ pid: x.pid, text: x.text, n: Object.keys(x.v).length, my: pid ? x.v[pid] ?? null : null }));
     if (s.phase === 'vote') out.mult = g.round === g.total ? 3 : 1;
     if (s.phase === 'reveal') out.result = g.result;
+    // Two players in Ulta Hatke always score the same, so they get one shared result instead of a tie.
+    const two = this.ids().map((id) => s.players[id].score);
+    if (s.phase === 'over' && g.mode === 'ulta' && two.length === 2 && two[0] === two[1]) out.matched = g.matched || 0;
     return out;
   }
 }
