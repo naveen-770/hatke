@@ -54,6 +54,9 @@ export function similar(a, b) {
   return max > 0 && a[0] === b[0] && distance(a, b, max) <= max;
 }
 
+// The first word or words of a name: "Bajrangi Bhaijaan" gives "bajrangi".
+const heads = (name) => { const w = clean(name).split(' '); return w.slice(1).map((_, i) => fold(w.slice(0, i + 1).join(' '))).filter((f) => f.length >= 4); };
+
 export function parseBank(text) {
   const lines = text.split(/\r?\n/).filter((l) => l && l[0] !== '#');
   const out = [];
@@ -66,7 +69,7 @@ export function parseBank(text) {
         const names = item.split('=').map((x) => x.trim()).filter(Boolean);
         if (!names.length || seen.has(fold(names[0]))) continue;
         names.forEach((n) => seen.add(fold(n)));
-        answers.push({ name: names[0], tier: t, keys: names.map(fold) });
+        answers.push({ name: names[0], tier: t, keys: names.map(fold), heads: names.flatMap(heads) });
       }
     }
     out.push({ id: q, pack, q, answers });
@@ -120,6 +123,9 @@ export function matchAnswer(question, text) {
     }
   }
   if (best || tie) return tie ? null : best;
+  // Whole first words are enough when only one answer begins with them: "sonia", "bajrangi", "kuch kuch".
+  const first = question.answers.filter((a) => a.heads.includes(f));
+  if (first.length === 1) return first[0];
   // The start of a long name is enough when only one answer begins that way: "kabhi khushi", "bade bade deshon".
   if (f.length < 9) return null;
   const starts = question.answers.filter((a) => a.keys.some((k) => k.startsWith(f)));
@@ -131,13 +137,16 @@ const SAME = [
   ['hello', 'helo', 'hallo'], ['haan', 'haan bol', 'bol'], ['ddlj', 'dilwale dulhania le jayenge'], ['bangalore', 'bengaluru', 'blr'],
   ['mumbai', 'bombay'], ['delhi', 'new delhi'], ['peanuts', 'moongfali', 'masala peanuts'], ['csk', 'chennai super kings', 'chennai'],
   ['mi', 'mumbai indians'], ['rcb', 'royal challengers bangalore', 'royal challengers bengaluru'], ['kkr', 'kolkata knight riders'],
-  ['sachin', 'sachin tendulkar', 'tendulkar'], ['virat', 'virat kohli', 'kohli'], ['dhoni', 'ms dhoni', 'mahi'], ['srk', 'shah rukh khan', 'shahrukh khan'],
+  ['sachin', 'sachin tendulkar', 'tendulkar'], ['virat', 'virat kohli', 'kohli'], ['srk', 'shah rukh khan', 'shahrukh khan'],
   ['modi', 'narendra modi'], ['gandhi', 'mahatma gandhi', 'gandhiji'], ['pani puri', 'golgappa', 'puchka'], ['winter', 'winters', 'sardi'], ['summer', 'garmi'],
   ['monsoon', 'rainy', 'rainy season', 'rain', 'baarish'], ['maths', 'math', 'mathematics'], ['mom', 'mummy', 'mother', 'maa', 'mumma'], ['dad', 'papa', 'father'],
   ['instagram', 'insta'], ['cheese', 'extra cheese'], ['egg', 'eggs', 'anda'], ['traffic', 'traffic tha', 'stuck in traffic', 'traffic jam'],
   ['gym', 'going to the gym', 'join gym', 'gym jana'], ['pink', 'gulabi'], ['red', 'laal'], ['yellow', 'peela'], ['green', 'hara'], ['blue', 'neela'],
-  ['dog', 'kutta'], ['monkey', 'bandar'], ['donkey', 'gadha'], ['sunday', 'itwar'], ['food', 'khana'], ['sleep', 'so jao', 'sleeping'], ['k3g', 'kabhi khushi kabhie gham'],
-  ['money', 'paisa', 'paise'], ['height', 'their height'], ['shaadi kab', 'shaadi kab karoge', 'shaadi kab hai', 'when are you getting married', 'shaadi kab kar rahe ho'],
+  ['dog', 'kutta'], ['monkey', 'bandar'], ['donkey', 'gadha'], ['sunday', 'itwar'], ['food', 'khana'], ['sleep', 'so jao', 'sleeping', 'so jana'], ['k3g', 'kabhi khushi kabhie gham'],
+  ['money', 'paisa', 'paise'], ['brother', 'bhai', 'bro', 'bhaiya'], ['sister', 'behen', 'didi'], ['dhoni', 'msd', 'ms dhoni', 'mahi'], ['hyderabad', 'hyd'], ['old monk', 'rum'],
+  ['1', 'one', 'ek'], ['2', 'two'], ['3', 'three', 'teen'], ['4', 'four', 'char'], ['5', 'five', 'paanch'], ['6', 'six'], ['7', 'seven', 'saat'], ['8', 'eight', 'aath'], ['9', 'nine', 'nau'], ['10', 'ten', 'das'],
+  ['11', 'eleven'], ['13', 'thirteen'], ['21', 'twenty one'], ['42', 'forty two'], ['50', 'fifty', 'pachaas'], ['69', 'sixty nine'], ['99', 'ninety nine'], ['100', 'hundred', 'one hundred', 'sau'],
+ ['invisible', 'invisibility', 'invisible hona'], ['height', 'their height'], ['shaadi kab', 'shaadi kab karoge', 'shaadi kab hai', 'when are you getting married', 'shaadi kab kar rahe ho'],
 ];
 const sameKey = new Map();
 SAME.forEach((g) => g.forEach((w) => sameKey.set(fold(w), fold(g[0]))));
@@ -145,13 +154,37 @@ const root = (s) => { const f = fold(s) || clean(s) || String(s).trim(); return 
 
 export const sameAnswer = (a, b) => { const x = root(a), y = root(b); return !!x && similar(x, y); };
 
+// Ulta Hatke is about meaning the same thing, so "Goa trip" joins "Goa" and "Lays" joins "Lays magic masala".
+const FILLER = new Set(['i', 'my', 'me', 'your', 'their', 'to', 'in', 'on', 'at', 'is', 'was', 'it', 'very', 'some', 'more', 'please', 'hai', 'tha', 'mein', 'me', 'karna', 'jana', 'hona', 'trip', 'song', 'film', 'movie', 'flavour', 'flavor']);
+const parts = (s) => {
+  const all = clean(s).split(' ').filter((w) => w && !SMALL.has(w));
+  const kept = all.filter((w) => !FILLER.has(w));
+  return (kept.length ? kept : all).map((w) => root(w.length > 5 ? w.replace(/ing$/, '') : w));
+};
+function sameIdea(a, b) {
+  if (sameAnswer(a, b)) return true;
+  let [x, y] = [parts(a), parts(b)];
+  if (x.length > y.length) [x, y] = [y, x];
+  return x.length > 0 && x.every((w) => y.some((v) => similar(w, v)));
+}
+// 😂😂 is the same answer as 😂.
+const oneEmoji = (s) => (clean(s) ? s : [...new Set([...String(s).replace(/[\ufe0f\s]/g, '')])].join('') || s);
+
 // Groups free-text answers for Ulta Hatke. items: [{pid, text}]
 export function cluster(items) {
-  const groups = [];
+  const exact = [];
   for (const it of items) {
-    const g = groups.find((x) => sameAnswer(x.text, it.text));
-    if (g) g.pids.push(it.pid);
-    else groups.push({ text: it.text, pids: [it.pid] });
+    const t = oneEmoji(it.text);
+    const g = exact.find((x) => sameAnswer(x.text, t));
+    if (g) { g.pids.push(it.pid); g.words.push(t); } else exact.push({ text: t, pids: [it.pid], words: [t] });
   }
-  return groups.sort((a, b) => b.pids.length - a.pids.length);
+  // The most common wording leads, and looser wordings join it. This way the order of typing never matters.
+  const order = (a, b) => b.pids.length - a.pids.length || a.text.length - b.text.length || (a.text < b.text ? -1 : 1);
+  const groups = [];
+  for (const e of exact.sort(order)) {
+    const g = groups.find((x) => x.words.some((a) => e.words.some((b) => sameIdea(a, b))));
+    if (g) g.pids.push(...e.pids);
+    else groups.push(e);
+  }
+  return groups.sort(order).map(({ text, pids }) => ({ text, pids }));
 }

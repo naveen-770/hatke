@@ -56,14 +56,14 @@ export class Game {
         if (!gone || s.phase !== 'lobby') return { error: `This room is full (${MAX_PLAYERS} players).`, code: 'full' };
         delete s.players[gone.id];
       }
-      p = { id: 'p' + s.seq++, token, name: this.uniqueName(name || 'Mehmaan'), av, team: 0, score: 0 };
+      p = { id: 'p' + s.seq++, token, name: this.uniqueName(name || 'Mehmaan'), av: this.freeAvatar(av), team: 0, score: 0 };
       p.team = this.teamSizes()[0] <= this.teamSizes()[1] ? 0 : 1;
       s.players[p.id] = p;
       if (s.g?.mode === 'bomb') s.g.lives[p.id] = 0;
       if (!s.host || !s.players[s.host]) s.host = p.id;
     } else if (s.phase === 'lobby' && name && name !== p.name) {
       p.name = this.uniqueName(name, p.id);
-      p.av = av;
+      p.av = this.freeAvatar(av, p.id);
     }
     this.remember(m.seen);
     return { pid: p.id };
@@ -81,6 +81,13 @@ export class Game {
     const taken = new Set(Object.values(this.s.players).filter((p) => p.id !== self).map((p) => p.name.toLowerCase()));
     if (!taken.has(name.toLowerCase())) return name;
     for (let i = 2; ; i++) if (!taken.has(`${name} ${i}`.toLowerCase())) return `${name} ${i}`;
+  }
+
+  // Avatars show who is who in the well and the bomb circle, so nobody shares one while there are spares.
+  freeAvatar(av, self) {
+    const taken = new Set(Object.values(this.s.players).filter((p) => p.id !== self).map((p) => p.av));
+    for (let i = 0; i < 12; i++) if (!taken.has((av + i) % 12)) return (av + i) % 12;
+    return av;
   }
 
   teamSizes() { const n = [0, 0]; for (const p of Object.values(this.s.players)) n[p.team]++; return n; }
@@ -125,8 +132,9 @@ export class Game {
         return ok;
       case 'start': if (!host || !['lobby', 'over'].includes(s.phase)) return; return this.start();
       case 'lobby': if (!host) return; s.phase = 'lobby'; s.g = null; s.deadline = null; return ok;
-      case 'next': if (!host || !['reveal', 'vote'].includes(s.phase) || m.r !== s.g.round) return; this.advance(now); return ok;
-      case 'pause': if (!host || s.phase !== 'reveal') return; s.deadline = s.deadline ? null : now + 8000; return ok;
+      case 'next': if (!host || !['reveal', 'vote', 'boom'].includes(s.phase) || m.r !== s.g.round || (m.p && m.p !== s.phase)) return; // m.p: a double tap on "Finish voting" must not also skip the results
+        this.advance(now); return ok;
+      case 'pause': if (!host || !['reveal', 'boom'].includes(s.phase)) return; s.deadline = s.deadline ? null : now + 8000; return ok;
       case 'answer': return s.g?.mode === 'bomb' ? this.bombAnswer(pid, m, now) : this.answer(pid, m, now);
       case 'keep': return this.keep(pid, m, now);
       case 'vote': return this.vote(pid, m);
@@ -556,7 +564,7 @@ export class Game {
     g.boom.missed = shuffle(this.q.answers.filter((a) => a.tier < 3 && !known.has(a.name)).slice()).slice(0, 4).map((a) => a.name);
     if (g.lives[v] <= 0) g.holder = this.nextAlive(v);
     s.phase = 'boom';
-    s.deadline = now + 7000;
+    s.deadline = now + (g.boom.penalty ? 15000 : 7000); // time for the dare; the host can also pause
   }
 
   // ---------- what each phone sees ----------

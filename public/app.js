@@ -48,8 +48,8 @@ const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 
 // ---------- sound ----------
 let ac, mute = store.get('hatke-mute') === '1';
-const wakeAudio = () => { try { ac ||= new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch { /* no audio */ } };
-addEventListener('pointerdown', wakeAudio, { passive: true });
+const wakeAudio = () => { try { ac ||= new (window.AudioContext || window.webkitAudioContext)(); if (ac.state !== 'running') ac.resume()?.catch?.(() => {}); } catch { /* no audio */ } };
+for (const e of ['pointerdown', 'touchend', 'click']) addEventListener(e, wakeAudio, { passive: true });
 function tone(f, d, type = 'square', v = 0.08, to = f, at = 0) {
   if (mute || !ac || ac.state !== 'running') return;
   const t = ac.currentTime + at, o = ac.createOscillator(), g = ac.createGain();
@@ -158,6 +158,8 @@ function apply(s) {
   }
   render();
   if (s.phase === 'ask' && fresh) say.focus({ preventScroll: true });
+  // With the keyboard open there is little room, so bring "Try again" and "Ask friends to vote" into view.
+  if (s.phase === 'ask' && s.mine?.draft && s.mine.text !== (fresh ? null : prev?.mine?.text)) main.querySelector('.try')?.scrollIntoView({ block: 'end' });
 }
 
 function revealSounds(s) {
@@ -220,10 +222,10 @@ const screens = {
     const kick = (p) => (S.canHost && p.id !== S.me && S.me ? `<button data-a="kick" data-id="${p.id}" aria-label="Remove ${esc(p.name)}">×</button>` : '');
     return `<div class="stackv"><div class="codebox">${qr(link())}<div><p>Scan, or open ${esc(location.host)} and enter</p><b>${S.code}</b><p>${n} of 15 here</p></div></div>
       ${S.me ? '<div class="two"><button class="btn alt" data-a="share">Send the link</button><button class="btn alt" data-a="settings">Settings</button></div>' : ''}
+      <p class="dim setline">${setLine()}</p>
       <div class="ppl">${S.players.map((p) => chip(p, (team ? 't' + p.team : '') + (since('j' + p.id) < 0.8 ? ' pop' : ''), (p.id === S.host ? ' <small>host</small>' : '') + kick(p))).join('')}</div>
       ${team && S.me ? `<div class="row"><button class="btn alt" data-a="team">Switch my team</button>${S.canHost ? '<button class="btn alt" data-a="shuffle">Shuffle teams</button>' : ''}</div>` : ''}
       <div class="modes">${Object.entries(MODE).map(([k, [t, d]]) => `<button data-a="set" data-k="mode" data-v="${k}" aria-pressed="${S.set.mode === k}" ${S.canHost ? '' : 'disabled'}><b>${t}</b><span>${d}</span></button>`).join('')}</div>
-      <p class="dim setline">${setLine()}</p>
       ${S.me ? `<div class="foot">${S.canHost ? `<button class="btn" data-a="start">Start ${MODE[S.set.mode][0]}</button>` : `<p class="dim" style="text-align:center">Waiting for ${nm(S.host)} to start</p>`}</div>` : ''}</div>`;
   },
   intro() {
@@ -287,14 +289,14 @@ const screens = {
   boom() {
     const b = S.boom;
     return `<div class="center boomv"><h2 class="big">Dhadaam!</h2><span class="burnt">${AV[P(b.pid).av]}</span><p style="font-size:24px;font-weight:800">${b.pid === S.me ? 'It burst on you' : `It burst on ${nm(b.pid)}`}${b.out ? `. ${b.pid === S.me ? 'You are' : 'They are'} a bhoot now.` : ''}</p>
-      ${pen(b.penalty)}${b.missed.length ? `<p class="dim">You could have said ${b.missed.map(esc).join(', ')}</p>` : ''}${ring()}${emoRow()}</div>`;
+      ${pen(b.penalty)}${b.missed.length ? `<p class="dim">You could have said ${b.missed.map(esc).join(', ')}</p>` : ''}${ring()}${emoRow()}${nextBtn()}</div>`;
   },
   over() {
     const ps = [...S.players].sort((a, b) => (S.mode === 'bomb' ? (b.id === S.winner) - (a.id === S.winner) : 0) || b.score - a.score);
     let head;
     if (S.mode === 'team') { const [a, b] = S.teamScore; head = a === b ? 'Barabari!' : a > b ? 'Blue team wins!' : 'Yellow team wins!'; }
     else { if (!ps.length) return '<div class="center"><h2 class="big">Sab chale gaye!</h2><p>Everyone has left the room.</p></div>'; const top = S.mode === 'bomb' ? ps.slice(0, 1) : ps.filter((p) => p.score === ps[0].score); head = top.length > 1 ? 'It is a tie!' : top[0].id === S.me ? 'You win!' : `${esc(top[0].name)} wins!`; }
-    return `<div class="stackv"><h2 class="big" style="text-align:center;color:var(--yel)">${head}</h2>${S.mode === 'team' ? teams() : ''}
+    return `<div class="stackv"><h2 class="big" style="text-align:center;color:var(--yel)">${head}</h2>${S.mode === 'team' ? teams() : S.mode === 'bomb' && S.winner ? '<p class="dim" style="text-align:center">Last one standing wins, whatever the points say.</p>' : ''}
       ${podium(ps)}<ul class="rows one">${(S.mode === 'team' ? ps : ps.slice(3)).map((p, i) => `<li class="r ${S.mode === 'team' ? 't' + p.team : ''}" style="--i:${i + 8}"><span class="av">${AV[p.av]}</span><div><b>${esc(p.name)}</b></div><span class="pts">${p.score}</span></li>`).join('')}</ul>${emoRow()}
       ${S.canHost ? `<div class="foot stackv"><button class="btn" data-a="start">Play again</button><button class="btn alt" data-a="lobby">Change the game</button></div>` : S.me ? '<p class="dim" style="text-align:center">Waiting for the host to start another</p>' : ''}</div>`;
   },
@@ -325,15 +327,20 @@ function podium(ps) {
 }
 const pen = (p) => (p ? `<div class="note"><b>${nm(p.pid)}:</b> ${esc(p.text)}</div>` : '');
 const teams = (R) => `<div class="versus">${[0, 1].map((t) => `<div>${t ? 'Yellow' : 'Blue'} team<b>${S.teamScore[t]}</b>${R ? `+${R.gain[t]} this round` : ''}</div>`).join('')}</div>`;
-const nextBtn = () => (S.canHost ? `<div class="row">${S.phase === 'reveal' ? `<button class="btn alt" data-a="pause">${S.deadline ? 'Pause' : 'Resume'}</button>` : ''}<button class="btn alt" data-a="next">${S.phase === 'vote' ? 'Finish voting' : S.round >= S.total ? 'Final scores' : 'Next question'}</button></div>` : '');
+const nextBtn = () => (S.canHost ? `<div class="row">${S.phase !== 'vote' ? `<button class="btn alt" data-a="pause">${S.deadline ? 'Pause' : 'Resume'}</button>` : ''}<button class="btn alt" data-a="next">${S.phase === 'vote' ? 'Finish voting' : S.phase === 'boom' ? 'Next round' : S.round >= S.total ? 'Final scores' : 'Next question'}</button></div>` : '');
 const ring = () => { const o = S.order.map(P).filter((p) => p.id); const rest = S.players.filter((p) => !S.order.includes(p.id)); return `<div class="ring">${[...o, ...rest].map((p) => chip(p, `${p.id === S.holder && S.phase !== 'boom' ? 'hold' : ''} ${p.lives ? '' : 'out'}`, p.lives ? ` <span class="dots" aria-label="${p.lives} lives">${'●'.repeat(p.lives)}</span>` : '')).join('')}</div>`; };
 
-let lastHtml = '', scene = '';
+let lastHtml = '', scene = '', drawn = {}, press = 0;
+// While a finger is on a button the screen waits, so a friend's vote or answer cannot redraw it and lose the tap.
+const lift = () => { if (press) { clearTimeout(press); press = 0; render(); } };
+main.addEventListener('pointerdown', (e) => { if (!e.target.closest('button')) return; clearTimeout(press); press = setTimeout(lift, 700); });
+for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => { if (press) { clearTimeout(press); press = setTimeout(lift, 80); } });
 function render() {
   const key = dead ? 'dead' : !S ? (joined ? 'load' : 'home') : S.phase;
   let html = key === 'load' ? '<p class="load">Joining…</p>' : screens[key]();
   if (tv && S && S.phase !== 'lobby') html += `<div class="tvq">${qr(link())}${S.code}</div>`;
-  if (html !== lastHtml) {
+  if (html !== lastHtml && !press) {
+    drawn = { p: S?.phase, r: S?.round };
     // When a screen is redrawn halfway, --el moves its animations on to where they had got to.
     const y = main.scrollTop;
     main.style.setProperty('--el', S && phaseAt ? `${((performance.now() - phaseAt) / 1000).toFixed(2)}s` : '0s');
@@ -462,8 +469,8 @@ const actions = {
   team() { tx({ t: 'team' }); }, shuffle() { tx({ t: 'team', shuffle: true }); },
   kick(b) { if (confirm(`Remove ${P(b.dataset.id).name}?`)) tx({ t: 'kick', id: b.dataset.id }); },
   start() { tx({ t: 'start' }); }, lobby() { $('menu').close(); tx({ t: 'lobby' }); },
-  next() { tx({ t: 'next', r: S.round }); }, pause() { tx({ t: 'pause' }); },
-  vote(b) { tx({ t: 'vote', r: S.round, id: b.dataset.id, d: +b.dataset.d }); },
+  next() { tx({ t: 'next', ...drawn }); }, pause() { tx({ t: 'pause' }); },
+  vote(b) { tx({ t: 'vote', r: drawn.r, id: b.dataset.id, d: +b.dataset.d }); },
   retry() { say.focus(); say.select(); }, keep() { tx({ t: 'keep', r: S.round, dbl }); },
   sure() { if (S.warn) tx({ t: 'answer', r: S.round, text: S.warn, sure: true }); },
   cat(b) { tx({ t: 'cat', i: +b.dataset.i }); },
