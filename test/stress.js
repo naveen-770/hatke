@@ -92,7 +92,7 @@ if (!GIVEN) for (const { bots } of rooms) {
 let flake;
 if (FLAKY) flake = setInterval(() => { for (const { bots } of rooms) { const b = pick(bots); if (b.ws.readyState === 1) { stats.drops++; b.ws.terminate(); } } }, 1500);
 await wait(SECS * 1000);
-clearInterval(flake); await wait(2500);
+clearInterval(flake); await wait(FLAKY ? 9000 : 2500); // a phone dropped at the very end needs time to return
 for (const { code, bots } of rooms) {
   const live = bots.filter((b) => !b.fatal);
   const seen = new Set(live.map((b) => b.key));
