@@ -1,5 +1,5 @@
 import qrcode from '/qr.js';
-import { kit } from '/sound.js';
+import { kit, pace } from '/sound.js';
 import { SCENE, WIDE, THEME, GARLAND } from '/scenes.js';
 
 const $ = (id) => document.getElementById(id);
@@ -82,13 +82,14 @@ function voice(id) {
   return voices.get(id);
 }
 // What keeps playing in the background: music while people think, a hissing fuse with the bomb.
+const allDone = () => !!S?.players.some((p) => p.on) && S.players.every((p) => p.done || !p.on);
 let bedOn = '', bedStop = null, bedHeat = null, heartT;
 function bed() {
   const want = !tv || !running() || !S || dead ? '' : S.phase === 'ask' ? 'ask' + S.mode + S.round : S.phase === 'bomb' ? 'bomb' : '';
   if (want !== bedOn) {
     bedStop?.(); bedStop = bedHeat = null; bedOn = want;
     if (want === 'bomb') { [bedHeat, bedStop] = K.fuse(); heartbeat(); }
-    else if (want) bedStop = K.music(S.mode, () => { const left = (S?.deadline || 0) - now(); return left <= 0 ? null : Math.max(0, 1 - left / 10000); });
+    else if (want) { const rush = pace(); bedStop = K.music(S.mode, () => rush((S?.deadline || 0) - now(), allDone())); }
   }
   bedHeat?.(S.heat);
 }
@@ -138,6 +139,7 @@ function connect() {
   };
 }
 setInterval(() => {
+  if (ws?.readyState === 2) return ws.onclose?.(); // stuck while closing
   if (ws?.readyState !== 1) return;
   if (Date.now() - lastPong > 14000) return ws.close(), ws.onclose?.();
   ws.send('ping');
@@ -165,7 +167,7 @@ function apply(s) {
   if (!fresh && s.phase === 'bomb' && prev.holder !== s.holder) { flight = { from: prev.holder, at: performance.now() }; play('whoosh'); }
   if (!fresh && s.phase === 'bomb' && s.last) {
     if (s.last.busted && !prev.last?.busted) play('horn', true);
-    else if (s.last.no > (prev.last?.name === s.last.name ? prev.last.no : 0)) play('horn');
+    else if (s.last.no > (prev.last && prev.last.name === s.last.name ? prev.last.no : 0)) play('horn');
   }
   if (sheet && s.phase !== 'lobby') $('menu').close();
   if (me) saw(s.q?.k);
@@ -467,7 +469,7 @@ function clock() {
   if ($('clock').textContent !== String(secs)) {
     $('clock').textContent = secs;
     $('clock').classList.toggle('low', secs <= 5);
-    if (S.phase === 'ask' && secs <= 5 && secs > 0 && !S.mine) tone(700, 0.05, 'square', 0.05);
+    if (S.phase === 'ask' && secs <= 5 && secs > 0 && !S.mine && !allDone()) tone(700, 0.05, 'square', 0.05);
   }
 }
 setInterval(clock, 100);

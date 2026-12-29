@@ -74,7 +74,7 @@ export class Game {
     const good = { ...a, name: v.name, tier: v.tier, ai: true };
     delete good.unknown; delete good.draft;
     const mate = g.mode === 'team' && s.phase === 'ask' && this.mateSaid(job.pid, good);
-    if (mate) { delete g.answers[job.pid]; return { changed: true, toast: `${s.players[mate].name} already said that. Try another.`, bad: true }; }
+    if (mate) { delete g.answers[job.pid]; s.deadline = Math.max(s.deadline, Math.min(g.latest, now + RETRY)); return { changed: true, toast: `${s.players[mate].name} already said that. Try another.`, bad: true }; }
     g.answers[job.pid] = good;
     if (s.phase === 'vote') {
       g.pending = g.pending.filter((x) => x.pid !== job.pid);
@@ -110,6 +110,11 @@ export class Game {
     } else if (s.phase === 'lobby' && name && name !== p.name) {
       p.name = this.uniqueName(name, p.id);
       p.av = this.freeAvatar(av, p.id);
+    }
+    // Sutli Bomb: a locked phone or a late friend still gets in, as long as the first bomb has not burst.
+    const g = s.g;
+    if (g?.mode === 'bomb' && g.start && g.round <= 1 && ['intro', 'get', 'bomb'].includes(s.phase) && !g.order.includes(p.id)) {
+      g.order.push(p.id); g.lives[p.id] = g.start; g.cards[p.id] = pick(CARDS);
     }
     this.remember(m.seen);
     return { pid: p.id };
@@ -247,7 +252,7 @@ export class Game {
     if (mode === 'bomb') {
       // Fewer lives in a big group, so nobody waits long as a ghost. Rare answers can win one extra.
       const lives = n > 8 ? 1 : n > 4 ? 2 : 3;
-      Object.assign(s.g, { order: shuffle(this.here()), lives: {}, cards: {}, healed: {}, dir: 1, holder: null, max: lives + 1 });
+      Object.assign(s.g, { order: shuffle(this.here()), lives: {}, cards: {}, healed: {}, dir: 1, holder: null, start: lives, max: lives + 1 });
       for (const id of this.ids()) s.g.lives[id] = 0;
       for (const id of s.g.order) { s.g.lives[id] = lives; s.g.cards[id] = pick(CARDS); }
       s.g.holder = s.g.order[0];

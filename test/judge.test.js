@@ -77,7 +77,9 @@ test('the same answer spelled two ways clashes, and team mates cannot repeat', (
   say(t.g, x, junk(t.g)); say(t.g, y, 'wvkwvkwvk');
   const [j, k] = t.g.jobs.splice(0);
   t.g.verdict(j, yes('Sil Batta'));
+  t.g.s.deadline = Date.now() + 1000;
   assert.match(t.g.verdict(k, yes('Sil batta')).toast, /already said/);
+  assert.ok(t.g.s.deadline - Date.now() > 6000, 'leaves time to type another one');
 });
 test('bomb: moves on at once, yes pays, no brings it straight back', () => {
   const { g } = party('bomb');

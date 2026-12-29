@@ -1,4 +1,15 @@
 // Every sound in the game, made in code: no audio files to download and no copyright to worry about.
+// How rushed the thinking music is, asked once per note: 0 is calm, 1 is out of time, null is silent.
+// If someone gets extra seconds it eases back down. If everyone has answered it stays as it is until the results.
+export function pace() {
+  let level = 0;
+  return (left, allDone) => {
+    if (allDone) return left > -3000 ? level : null;
+    if (left <= 0) return null;
+    return level += (Math.max(0, 1 - left / 10000) - level) * 0.25;
+  };
+}
+
 // kit(ac, out) plays through any audio context, so test pages can render a sound offline and measure it.
 export function kit(ac, out) {
   const at = (s) => ac.currentTime + s;

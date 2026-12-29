@@ -111,3 +111,18 @@ test('phones are told when the TV makes the sound', () => {
   g.loud = true;
   assert.equal(g.view(ids[0]).loud, true); assert.equal(g.view(null).loud, true);
 });
+
+test('bomb: a locked phone or a late friend gets in until the first bomb bursts', () => {
+  const g = new Game(Game.fresh('TEST'));
+  const add = (i) => { const { pid } = g.join({ token: 'token-000' + i, name: 'P' + i }); g.online.add(pid); return pid; };
+  const [a, b, c] = [0, 1, 2].map(add);
+  g.online.delete(c);
+  g.act(a, { t: 'set', set: { mode: 'bomb' } }); g.act(a, { t: 'start' });
+  assert.equal(g.s.g.lives[c], 0);
+  g.advance(Date.now()); g.advance(Date.now()); assert.equal(g.s.phase, 'bomb');
+  assert.equal(add(2), c); assert.equal(g.s.g.lives[c], g.s.g.lives[a]);
+  const late = add(3); assert.equal(g.s.g.lives[late], g.s.g.lives[a]);
+  g.s.g.lives[late] = 1; add(3); assert.equal(g.s.g.lives[late], 1, 'coming back does not refill lives');
+  assert.equal(new Set(g.s.g.order).size, g.s.g.order.length);
+  g.s.g.round = 2; assert.equal(g.s.g.lives[add(4)], 0, 'too late: a bhoot');
+});
