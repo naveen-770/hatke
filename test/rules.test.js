@@ -139,3 +139,50 @@ test('results wait for the host, or for anyone when the host is away', () => {
     g.online.delete(g.s.host); g.act(other, next); assert.notEqual(g.s.phase, phase, 'anyone can when the host is away');
   }
 });
+
+// Plays every game in one room, over and over, until nothing is left to ask.
+function wholeNight(packs, seen) {
+  const { g, ids } = party('hatke', 4, seen);
+  const asked = [], modes = ['hatke', 'bomb', 'ulta', 'team'], over = new Set();
+  let room = g, last = '';
+  const note = () => { const id = room.s.g?.round && `${room.s.g.mode}${asked.games}/${room.s.g.round}`; if (id && id !== last) { last = id; asked.push(room.q); } };
+  asked.games = 0;
+  for (let i = 0; over.size < 4; i++) {
+    assert.ok(i < 2000, 'the room runs out in the end');
+    const mode = modes[i % 4];
+    room.act(ids[0], { t: 'lobby' });
+    room.act(ids[0], { t: 'set', set: { mode, rounds: 10, packs } });
+    asked.games++;
+    const r = room.act(ids[0], { t: 'start' });
+    if (r.bad) { assert.match(r.toast, /every question/); over.add(mode); continue; }
+    while (room.s.phase !== 'over') { if (room.s.phase === 'bomb') room.boom(Date.now()); else room.advance(Date.now()); note(); }
+    if (room.s.g.mode === 'bomb') assert.ok(room.s.g.winner, 'Sutli Bomb still has a winner when the questions run out');
+    const { online } = room; room = new Game(JSON.parse(JSON.stringify(room.s))); room.online = online; // the server restarts
+    if (i % 5 === 0) room.join({ token: 'token-late' + (i % 3), name: 'Late', av: 1, seen });
+  }
+  return asked;
+}
+test('one room never asks a question twice, in any mix of games, topics or phones', () => {
+  const first = wholeNight(undefined, '');
+  assert.equal(new Set(first.map((q) => q.k)).size, first.length);
+  for (const q of first) assert.equal(first.filter((x) => q.twins.includes(x.k)).length <= 1, true, `${q.q} came with its look-alike`);
+  console.log('questions one room can ask', first.length);
+  assert.ok(first.length > 300);
+  // Only one topic chosen, and phones that have already played everything.
+  for (const [packs, seen] of [[['cricket'], ''], [undefined, first.map((q) => q.k).join('')], [['itihas'], first.map((q) => q.k).join('')]]) {
+    const again = wholeNight(packs, seen);
+    assert.equal(new Set(again.map((q) => q.k)).size, again.length);
+    assert.ok(again.length > 300);
+  }
+});
+test('chosen topics come first, then the host is told others will join in', () => {
+  const { g, ids } = party('hatke', 2, '');
+  g.act(ids[0], { t: 'lobby' }); g.act(ids[0], { t: 'set', set: { rounds: 10, packs: ['cricket'] } });
+  let told = 0;
+  for (let n = 0; n < 3 && !told; n++) {
+    g.act(ids[0], { t: 'lobby' });
+    if (g.act(ids[0], { t: 'start' }).toast) told = 1;
+    else while (g.s.phase !== 'over') { g.advance(Date.now()); if (g.s.phase === 'ask') assert.equal(g.q.pack, 'cricket'); }
+  }
+  assert.ok(told);
+});

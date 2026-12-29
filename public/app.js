@@ -361,7 +361,7 @@ const screens = {
     let head;
     if (S.mode === 'team') { const [a, b] = S.teamScore; head = a === b ? 'Barabari!' : a > b ? 'Blue team wins!' : 'Yellow team wins!'; }
     else { if (!ps.length) return '<div class="center"><h2 class="big">Sab chale gaye!</h2><p>Everyone has left the room.</p></div>'; const top = S.mode === 'bomb' ? ps.slice(0, 1) : ps.filter((p) => p.score === ps[0].score); head = top.length > 1 ? 'It is a tie!' : top[0].id === S.me ? 'You win!' : `${esc(top[0].name)} wins!`; }
-    return `<div class="stackv" style="--T:${SUSPENSE(S)}s"><h2 class="big late" style="text-align:center;color:var(--yel)">${head}</h2>${S.mode === 'team' ? teams() : S.mode === 'bomb' && S.winner ? '<p class="dim late" style="text-align:center">Last one standing wins, whatever the points say.</p>' : ''}
+    return `<div class="stackv" style="--T:${SUSPENSE(S)}s"><h2 class="big late" style="text-align:center;color:var(--yel)">${head}</h2>${S.mode === 'team' ? teams() : S.mode === 'bomb' && S.winner ? `<p class="dim late" style="text-align:center">${S.players.filter((p) => p.lives).length > 1 ? 'No new questions left, so most lives wins' : 'Last one standing wins'}, whatever the points say.</p>` : ''}
       ${podium(ps)}<ul class="rows one">${(S.mode === 'team' ? ps : ps.slice(3)).map((p, i) => `<li class="r ${S.mode === 'team' ? 't' + p.team : ''}" style="--i:${i + 8}"><span class="av">${AV[p.av]}</span><div><b>${esc(p.name)}</b></div><span class="pts">${p.score}</span></li>`).join('')}</ul>${emoRow()}${overFoot()}</div>`;
   },
 };

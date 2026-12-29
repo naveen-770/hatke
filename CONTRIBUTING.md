@@ -75,6 +75,12 @@ The example is short to show the format. Aim for 60 to 150 answers. A question n
 
 One prompt per line. Pick things where friends could guess the same answer, like "Best food after a night out drinking".
 
+If a prompt is close to a question in `src/bank.txt`, link them so one room never gets both. Copy the bank question exactly:
+
+```text
+Best pizza topping | Name a pizza topping or a Domino's order
+```
+
 ### Good questions
 
 - Only correct answers. If you are not sure, leave it out.
@@ -139,6 +145,7 @@ If your copy is old, get the latest first. New questions are added often.
 ## Good to know
 
 - **The TV is only a screen.** It is never a player.
+- **One room, one question, once.** A question must never come back in the same room, in any game. The tests check this.
 - **Results wait for the host.** Please don't add a timer that moves on by itself.
 - **No audio files.** Every sound is made in `public/sound.js`, so there is nothing to download and no copyright problem. No film songs, please.
 - **Pushing does not update the live game.** The owner publishes it with `npm run deploy`.

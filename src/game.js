@@ -13,10 +13,15 @@ const MAX_USED = 1200;
 const CHECKS = { hatke: 4, team: 4, bomb: 3 }; // AI checks one player can use on one question
 
 const BANK = parseBank(BANK_TEXT);
-const ULTA = ULTA_TEXT.split(/\r?\n/).filter(Boolean).map((q) => ({ id: 'u:' + q, q, pack: 'ulta', answers: [] }));
+// "Best pizza topping | Name a pizza topping" marks two questions as the same one, so a room only gets one of them.
+const ULTA = ULTA_TEXT.split(/\r?\n/).filter(Boolean).map((l) => l.split('|').map((x) => x.trim())).map(([q, like]) => ({ id: 'u:' + q, q, like, pack: 'ulta', answers: [] }));
 const ALL = [...BANK, ...ULTA];
-for (const q of ALL) { q.k = shortId(q.id); q.topic = shortId(q.q); }
+for (const q of ALL) { q.k = shortId(q.id); q.twins = []; }
 const BY_ID = new Map(ALL.map((q) => [q.id, q]));
+for (const b of BANK) {
+  const same = [b, ...ULTA.filter((q) => q.like === b.q)];
+  for (const q of same) q.twins = same.map((x) => x.k);
+}
 const byId = (id) => BY_ID.get(id) || BY_ID.get(String(id).split('#')[0]); // rooms saved before letter rounds were removed
 
 const DARES = [
@@ -36,7 +41,7 @@ const text = (s, n) => String(s ?? '').replace(/[\u0000-\u001f\u007f\u200b-\u200
 export class Game {
   static fresh(code) {
     return {
-      code, host: null, phase: 'lobby', deadline: null, touched: Date.now(), seq: 1, players: {}, used: [], g: null,
+      code, host: null, phase: 'lobby', deadline: null, touched: Date.now(), seq: 1, players: {}, used: [], done: [], g: null,
       set: { mode: 'hatke', rounds: 7, secs: 25, packs: [...PACKS], penalty: 'off' },
     };
   }
@@ -207,32 +212,27 @@ export class Game {
   }
 
   // ---------- questions ----------
-  question(mode) {
+  // Every question this game can still ask in this room. A question asked once, in any game, never comes back.
+  unasked(mode) {
+    const done = new Set(this.s.done);
+    return (mode === 'ulta' ? ULTA : BANK).filter((q) => !done.has(q.k) && (mode !== 'bomb' || q.answers.length >= 30));
+  }
+  // Returns null when the room has played them all. "skip" holds ids already on offer.
+  question(mode, skip = []) {
     const s = this.s;
-    let pool;
-    if (mode === 'ulta') pool = ULTA;
-    else {
-      const inPack = (q) => s.set.packs.includes(q.pack);
-      pool = BANK.filter(inPack);
-      if (mode === 'bomb') pool = pool.filter((q) => q.answers.length >= 30);
-      const asked = s.g?.asked || [];
-      const freshBase = pool.filter((q) => !asked.includes(q.q));
-      if (freshBase.length) pool = freshBase;
-      if (!pool.length) pool = BANK.filter(inPack);
-    }
+    const all = this.unasked(mode).filter((q) => !skip.includes(q.id));
+    const chosen = mode === 'ulta' ? all : all.filter((q) => s.set.packs.includes(q.pack));
+    const pool = chosen.length ? chosen : all; // chosen topics used up: other topics, never a repeat
+    if (!pool.length) return null;
+    // Questions these phones played in earlier rooms come last, the oldest first.
     const at = new Map(s.used.map((k, i) => [k, i]));
-    let left = pool.filter((q) => !at.has(q.k));
-    // Everything played already: bring back the ones from longest ago.
-    if (!left.length) left = pool.slice().sort((a, b) => at.get(a.k) - at.get(b.k)).slice(0, Math.max(1, Math.ceil(pool.length / 3)));
-    const recent = new Set(s.recent);
-    const newTopic = left.filter((q) => !recent.has(q.topic));
-    return pick(newTopic.length ? newTopic : left);
+    const left = pool.filter((q) => !at.has(q.k));
+    return pick(left.length ? left : pool.sort((a, b) => at.get(a.k) - at.get(b.k)).slice(0, Math.ceil(pool.length / 3)));
   }
   useQuestion(q) {
     const s = this.s;
     s.used = [...s.used.filter((k) => k !== q.k), q.k].slice(-MAX_USED);
-    s.recent = [...(s.recent || []).filter((k) => k !== q.topic), q.topic].slice(-40);
-    s.g.asked.push(q.q);
+    s.done = [...new Set([...(s.done || []), q.k, ...q.twins])];
   }
   get q() { return byId(this.s.g.qid); }
 
@@ -246,8 +246,12 @@ export class Game {
       const t = [0, 0]; this.here().forEach((id) => t[s.players[id].team]++);
       if (!t[0] || !t[1]) return { toast: 'Both teams need at least one player.', bad: true };
     }
+    const unasked = this.unasked(mode);
+    if (!unasked.length) return { toast: 'This room has played every question for this game. Try another game, or start a new room.', bad: true };
+    const total = mode === 'bomb' ? null : Math.min(s.set.rounds, unasked.length);
+    const wider = mode !== 'ulta' && unasked.filter((q) => s.set.packs.includes(q.pack)).length < (total || 10);
     for (const p of Object.values(s.players)) p.score = 0;
-    s.g = { mode, round: 0, asked: [], total: mode === 'bomb' ? null : s.set.rounds };
+    s.g = { mode, round: 0, total };
     if (mode === 'bomb') {
       // Fewer lives in a big group, so nobody waits long as a ghost. Rare answers can win one extra.
       const lives = n > 8 ? 1 : n > 4 ? 2 : 3;
@@ -261,7 +265,7 @@ export class Game {
     }
     s.phase = 'intro';
     s.deadline = Date.now() + 5000;
-    return { changed: true };
+    return { changed: true, ...(wider && { toast: 'Your topics are nearly used up, so other topics will come in too.' }) };
   }
 
   // ---------- timers ----------
@@ -314,6 +318,7 @@ export class Game {
   ask(now) {
     const s = this.s;
     const q = this.question(s.g.mode);
+    if (!q) return this.over();
     this.useQuestion(q);
     s.g.round++;
     s.g.qid = q.id;
@@ -463,7 +468,7 @@ export class Game {
     const s = this.s;
     s.phase = 'over';
     s.deadline = null;
-    if (s.g.mode === 'bomb') s.g.winner = this.alive()[0] || null;
+    if (s.g.mode === 'bomb') s.g.winner = this.alive().sort((a, b) => s.g.lives[b] - s.g.lives[a] || s.players[b].score - s.players[a].score)[0] || null;
   }
 
   // ---------- Sutli Bomb ----------
@@ -487,10 +492,11 @@ export class Game {
     const s = this.s;
     const g = s.g;
     const ghosts = this.here().filter((id) => !(g.lives[id] > 0));
-    if (!ghosts.length) return this.showCategory(this.question('bomb').id, now);
-    const opts = new Set();
-    for (let i = 0; i < 20 && opts.size < 3; i++) opts.add(this.question('bomb').id);
-    g.options = [...opts];
+    const opts = [];
+    while (opts.length < (ghosts.length ? 3 : 1)) { const q = this.question('bomb', opts); if (!q) break; opts.push(q.id); }
+    if (!opts.length) return this.over(); // no new questions left: most lives wins
+    if (!ghosts.length) return this.showCategory(opts[0], now);
+    g.options = opts;
     g.picker = pick(ghosts);
     s.phase = 'pick';
     s.deadline = now + 7000;

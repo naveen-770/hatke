@@ -175,4 +175,10 @@ To add a sound, write a function in `kit()` and call it from `public/app.js` wit
 
 ## Remembering played questions
 
-Each phone keeps short ids of the questions it has played and sends them when it joins. A new room then avoids those questions, and only repeats the oldest ones once everything has been played.
+**In one room, a question is never asked twice,** whichever games you play. The room keeps every question it has asked in `s.done`, which is never trimmed.
+
+- If the chosen topics run out, questions from the other topics come in, and the host is told.
+- If a game has no new questions left, it won't start. If they run out in the middle of Sutli Bomb, whoever has the most lives wins.
+- Look-alikes count as one question. In `src/ulta.txt`, `Best pizza topping | Name a pizza topping or a Domino's order` links an Ulta Hatke prompt to a question in `src/bank.txt`, so a room only gets one of them.
+
+**In a new room,** the phones help. Each phone keeps short ids of the questions it has played and sends them when it joins. The new room leaves those for last, oldest first.
