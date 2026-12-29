@@ -10,6 +10,8 @@ const GRACE = 600;
 const MAX_TEXT = 80;
 const RETRY = 8000; // time to try again after "not on our list"
 const MAX_USED = 1200;
+const SWAPS = 3; // times per game the host can change a question nobody likes
+const GET_READY = 6000; // long enough for the host to change a Sutli Bomb question
 const CHECKS = { hatke: 4, team: 4, bomb: 3 }; // AI checks one player can use on one question
 
 const BANK = parseBank(BANK_TEXT);
@@ -190,6 +192,7 @@ export class Game {
       case 'lobby': if (!host) return; s.phase = 'lobby'; s.g = null; s.deadline = null; return ok;
       case 'next': if (!host || !['reveal', 'vote', 'boom'].includes(s.phase) || m.r !== s.g.round || (m.p && m.p !== s.phase)) return; // m.p: a double tap on "Finish voting" must not also skip the results
         this.advance(now); return ok;
+      case 'swap': if (!host) return; return this.swap(m, now);
       case 'answer': return s.g?.mode === 'bomb' ? this.bombAnswer(pid, m, now) : this.answer(pid, m, now);
       case 'keep': return this.keep(pid, m, now);
       case 'vote': return this.vote(pid, m);
@@ -319,8 +322,13 @@ export class Game {
     const s = this.s;
     const q = this.question(s.g.mode);
     if (!q) return this.over();
-    this.useQuestion(q);
     s.g.round++;
+    this.show(q, now);
+  }
+
+  show(q, now) {
+    const s = this.s;
+    this.useQuestion(q);
     s.g.qid = q.id;
     s.g.answers = {};
     s.g.checks = {};
@@ -331,10 +339,32 @@ export class Game {
     s.g.latest = s.deadline + 10000;
   }
 
+  // The host changes the question: while people answer, or in Sutli Bomb before the fuse is lit.
+  // Answers already sent are cleared, and the old question stays used, so it never comes back in this room.
+  swap(m, now) {
+    const s = this.s;
+    const g = s.g;
+    // m.v: a double tap on the button must not use up two changes.
+    if (!g || s.phase !== (g.mode === 'bomb' ? 'get' : 'ask') || m.r !== g.round || m.v !== (g.swaps || 0)) return;
+    if ((g.swaps || 0) >= SWAPS) return { toast: 'No changes left in this game.', bad: true };
+    const q = this.question(g.mode);
+    if (!q) return { toast: 'No other questions left.', bad: true };
+    g.swaps = (g.swaps || 0) + 1;
+    if (g.mode === 'bomb') {
+      g.round--; // showCategory counts it again
+      this.showCategory(q.id, now);
+    } else this.show(q, now);
+    return { changed: true };
+  }
+
+  // True when a message was sent for a question that has since been changed.
+  stale(m) { return (m.v ?? 0) !== (this.s.g.swaps || 0); }
+
   answer(pid, m, now) {
     const s = this.s;
     const g = s.g;
     if (s.phase !== 'ask' || m.r !== g.round || now > s.deadline + GRACE) return { toast: 'Time up!', bad: true };
+    if (this.stale(m)) return { toast: 'The question changed. Answer the new one.', bad: true };
     const t = text(m.text, MAX_TEXT);
     if (!t || (g.mode !== 'ulta' && clean(t).length < 2)) return { toast: 'Type an answer first.', bad: true };
     const old = g.answers[pid];
@@ -360,7 +390,7 @@ export class Game {
   keep(pid, m, now) {
     const s = this.s;
     const a = s.phase === 'ask' && m.r === s.g.round && now <= s.deadline + GRACE && s.g.answers[pid];
-    if (!a || !a.draft) return;
+    if (!a || !a.draft || this.stale(m)) return;
     delete a.draft;
     a.dbl = !!m.dbl && s.g.mode === 'hatke' && s.g.round < s.g.total && !s.g.doubled[pid];
     return { changed: true };
@@ -509,7 +539,7 @@ export class Game {
     this.useQuestion(this.q);
     Object.assign(s.g, { said: [], checks: {}, rejected: [], last: null, warn: null, puffed: [], heat: 0, ext: 0, options: null, picker: null, turn: 0 });
     s.phase = 'get';
-    s.deadline = now + 4000;
+    s.deadline = now + GET_READY;
   }
 
   light(now) {
@@ -670,6 +700,7 @@ export class Game {
     };
     if (!g) return out;
     out.mode = g.mode; out.round = g.round; out.total = g.total;
+    out.swaps = g.swaps || 0; out.swapsLeft = SWAPS - out.swaps;
     const q = g.qid && this.q;
     if (q && !['intro', 'pick'].includes(s.phase)) out.q = { text: q.q, pack: q.pack, k: q.k };
     if (g.mode === 'bomb') {

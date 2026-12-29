@@ -186,3 +186,32 @@ test('chosen topics come first, then the host is told others will join in', () =
   }
   assert.ok(told);
 });
+
+test('the host can change a question three times, and old answers do not carry over', () => {
+  for (const mode of ['hatke', 'ulta', 'team', 'bomb']) {
+    const { g, ids } = party(mode);
+    const phase = mode === 'bomb' ? 'get' : 'ask';
+    const other = ids.find((id) => id !== g.s.host);
+    const swap = (id = g.s.host) => g.act(id, { t: 'swap', r: g.s.g.round, v: g.s.g.swaps || 0 });
+    assert.equal(g.s.phase, phase);
+    assert.equal(swap(other), undefined, 'only the host');
+    if (mode !== 'bomb') say(g, other, 'chai');
+    const asked = [g.q.k], round = g.s.g.round;
+    for (let i = 0; i < 3; i++) { assert.ok(swap().changed); asked.push(g.q.k); }
+    assert.equal(new Set(asked).size, 4, 'never the same question again');
+    assert.equal(g.s.g.round, round);
+    assert.equal(g.view(g.s.host).swapsLeft, 0);
+    assert.ok(swap().bad, 'no changes left');
+    if (mode !== 'bomb') {
+      assert.deepEqual(g.s.g.answers, {});
+      assert.ok(say(g, other, 'chai').bad, 'sent for the old question');
+      assert.ok(say(g, other, 'chai', { v: 3 }).changed);
+    }
+  }
+});
+test('a double tap changes the question once', () => {
+  const { g } = party('hatke');
+  const m = { t: 'swap', r: 1, v: 0 };
+  g.act(g.s.host, m); g.act(g.s.host, m);
+  assert.equal(g.s.g.swaps, 1);
+});

@@ -61,7 +61,7 @@ Messages are JSON, with the type in `t`.
 | `join` | Enter the room. `{tv: true}` joins as a screen, not a player |
 | `sync` | Measure the clock difference |
 | `snd` | Sent by the TV: whether its sound is on |
-| `set`, `team`, `start`, `lobby`, `next`, `kick`, `leave` | Room and host controls |
+| `set`, `team`, `start`, `lobby`, `next`, `swap`, `kick`, `leave` | Room and host controls |
 | `answer`, `keep`, `vote` | Answer, ask for a friends' vote, vote |
 | `jhooth`, `card`, `phoonk`, `cat` | Sutli Bomb: challenge, use a card, shorten the fuse, pick a category |
 | `emo` | Send a reaction |
