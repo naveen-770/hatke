@@ -1,5 +1,5 @@
 import qrcode from '/qr.js';
-import { SCENE, THEME, GARLAND } from '/scenes.js';
+import { SCENE, WIDE, THEME, GARLAND } from '/scenes.js';
 
 const $ = (id) => document.getElementById(id);
 const main = $('main'), say = $('say'), composer = $('composer');
@@ -203,7 +203,7 @@ const tvLobby = () => {
   const team = S.set.mode === 'team', here = S.players.filter((p) => p.on);
   return `<div class="tvlob"><div class="tvjoin">${qr(link())}<p>Scan with your phone</p><p class="dim">or open ${esc(location.host)} and enter</p><b>${S.code}</b></div>
     <div class="tvside"><h2 class="big">${here.length ? `${here.length} in the room` : 'Phone nikaalo!'}</h2>
-      ${S.players.length ? `<div class="ppl">${S.players.map((p) => chip(p, (team ? 't' + p.team : '') + (since('j' + p.id) < 0.8 ? ' pop' : ''), p.id === S.host ? ' <small>host</small>' : '')).join('')}</div>` : '<p>The first phone to join becomes the host and starts the games.</p>'}
+      ${S.players.length ? `<div class="ppl">${S.players.map((p) => chip(p, (team ? 't' + p.team : '') + (since('j' + p.id) < 0.8 ? ' pop' : ''), p.on ? (p.id === S.host ? ' <small>host</small>' : '') : ' <small>away</small>')).join('')}</div>` : '<p>The first phone to join becomes the host and starts the games.</p>'}
       ${S.players.length ? `<div class="note"><b>${MODE[S.set.mode][0]}</b><br>${MODE[S.set.mode][1]}<br><small>${setLine()}</small></div><p class="dim">${here.length < 2 ? 'Waiting for more friends to join' : `${nm(S.host)} picks the game and starts it from their phone`}</p>` : ''}</div></div>`;
 };
 // Scores so far, always in view on the big screen between questions.
@@ -219,12 +219,12 @@ const setSheet = () => `<h2>Settings</h2><div class="set">${S.canHost ? '' : '<p
 const screens = {
   home() {
     const screen = big() ? `<div class="astv"><button class="btn" data-a="tv">${room ? `Show room ${room} on this screen` : 'Use this as the TV screen'}</button><p>For a laptop or TV. It only shows the game: everyone plays on their phone.</p></div><p class="or">or play on this device</p>` : '';
-    return `<div class="home"><div class="poster">${BOMB}<h1>हटके</h1><p>Give the answer nobody else will.</p></div>${screen}
-      <div><label for="name">Your name</label><input class="field" id="name" maxlength="14" autocomplete="off" value="${esc(myName)}" placeholder="What do friends call you?"></div>
+    return `<div class="home ${screen ? 'split' : ''}"><div class="poster">${BOMB}<h1>हटके</h1><p>Give the answer nobody else will.</p></div>${screen}
+      <div class="play"><div><label for="name">Your name</label><input class="field" id="name" maxlength="14" autocomplete="off" value="${esc(myName)}" placeholder="What do friends call you?"></div>
       <div class="avs" role="group" aria-label="Pick your avatar">${AV.map((a, i) => `<button data-a="av" data-i="${i}" aria-pressed="${i === myAv}" aria-label="Avatar ${i + 1}">${a}</button>`).join('')}</div>
       ${room ? `<button class="btn" data-a="join">Join room ${room}</button><button class="btn alt" data-a="other">Not this room</button>`
     : `<button class="btn" data-a="new">Start a new room</button>
-      <div class="row"><input class="field" id="code" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="Room code" aria-label="Room code"><button class="btn" data-a="code">Join</button></div>`}</div>`;
+      <div class="row"><input class="field" id="code" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="Room code" aria-label="Room code"><button class="btn" data-a="code">Join</button></div>`}</div></div>`;
   },
   dead() {
     return `<div class="center"><h2 class="big">Arre!</h2><p>${esc(dead.msg)}</p><button class="btn" data-a="${dead.code === 'moved' ? 'reload' : 'home'}">${dead.code === 'moved' ? 'Play here instead' : 'Back to start'}</button></div>`;
@@ -245,7 +245,7 @@ const screens = {
   intro() {
     const [t, d] = MODE[S.mode];
     const more = { hatke: 'The last question is worth triple. Use 2x once if you are sure yours is the rarest.', bomb: 'Nobody knows when it bursts. You have one card to escape with.', ulta: 'No talking, no pointing!', team: 'You can see what your team has said.' }[S.mode];
-    return `<div class="center">${S.mode === 'bomb' ? BOMB : ''}<h2 class="big">${t}</h2><p style="font-size:21px;font-weight:700">${d}</p><p class="dim">${more}</p></div>`;
+    return `<div class="center">${S.mode === 'bomb' ? BOMB : ''}<h2 class="big">${t}</h2><p class="lead">${d}</p><p class="dim">${more}</p></div>`;
   },
   ask() {
     const last = S.round === S.total && S.mode !== 'ulta';
@@ -324,8 +324,15 @@ const diveSecs = (s) => (s.mode === 'ulta' || !s.result.rows.length ? 0 : +(0.9 
 const well = (rows, T, t) => {
   const low = Math.max(9, ...rows.map(depthOf));
   // Each depth label goes on whichever side has more free space, so no avatar covers it.
-  const side = (i) => { const xs = rows.flatMap((r, k) => (depthOf(r) === DEPTH[i] || (t !== undefined && !i && depthOf(r) === 9) ? [(k + 0.5) / rows.length] : [])); return xs.length ? Math.min(...xs) < 1 - Math.max(...xs) : i < 2; };
-  return `<div class="well ${t === undefined ? '' : 'w' + t}"><div class="sea ${rows.length > (t === undefined ? 6 : 3) ? 'many' : ''}" style="--n:${rows.length || 1};--cam:${-Math.min(44, Math.max(0, low - 33))}%;--D:${(T / 0.8).toFixed(2)}s"><span class="wave"></span>${[12, 31, 55, 74, 90].map((x, i) => `<span class="bub" style="left:${x}%;--k:${i}"></span>`).join('')}${TIER.map((l, i) => `<span class="mark ${side(i) ? 'rt' : ''}" style="top:${DEPTH[i]}%">${l}</span>`).join('')}${rows.map((r, i) => {
+  // It stays off when both sides are taken. Names under an avatar reach further down on the TV.
+  const mark = (i) => {
+    const reach = t === undefined ? 0 : i === 3 ? 25 : tv ? 36 : 24;
+    const xs = rows.flatMap((r, k) => { const up = DEPTH[i] - depthOf(r); return up >= 0 && up <= reach ? [(k + 0.5) / rows.length] : []; });
+    const l = xs.length ? Math.min(...xs) : 1, r = xs.length ? 1 - Math.max(...xs) : 1;
+    if (Math.max(l, r) < (t === undefined ? 0.13 : 0.28)) return '';
+    return `<span class="mark ${(xs.length ? l < r : i < 2) ? 'rt' : ''} ${t !== undefined && i < 3 ? 'up' : ''}" style="top:${DEPTH[i]}%">${TIER[i]}</span>`;
+  };
+  return `<div class="well ${t === undefined ? '' : 'w' + t}"><div class="sea ${rows.length > (t === undefined ? 6 : 3) ? 'many' : ''}" style="--n:${rows.length || 1};--cam:${-Math.min(44, Math.max(0, low - 33))}%;--D:${(T / 0.8).toFixed(2)}s"><span class="wave"></span>${[12, 31, 55, 74, 90].map((x, i) => `<span class="bub" style="left:${x}%;--k:${i}"></span>`).join('')}${TIER.map((_, i) => mark(i)).join('')}${rows.map((r, i) => {
     const d = depthOf(r), ok = d !== 9;
     return `<span class="dv ${ok ? '' : 'flop'} ${ok && r.tier === 3 ? 'gem' : ''} ${t === undefined ? '' : 't' + t} ${r.pid === S.me ? 'me' : ''}" style="left:${((i + 0.5) / rows.length) * 100}%;top:${d}%;--t:${sink(d).toFixed(2)}s"><i>${AV[P(r.pid).av]}</i><small>${nm(r.pid)}</small>${tv ? `<em>${esc(r.text)}</em><b class="late">${r.pts > 0 ? '+' : ''}${r.pts}</b>` : ''}</span>`;
   }).join('')}</div></div>`;
@@ -365,12 +372,21 @@ function render() {
     lastHtml = html;
     if (S?.phase === 'bomb') throwBomb();
   }
+  $('top').hidden = !S;
+  // The TV page is laid out for 1440 by 810 and scaled to the real screen. Nobody can scroll a TV, so a page that is still too tall shrinks.
+  const page = tv && S && main.firstElementChild;
+  if (page) {
+    let z = Math.min(innerWidth / 1440, innerHeight / 810);
+    document.body.style.setProperty('--z', z);
+    page.style.zoom = z;
+    for (const min = z * 0.6; z > min && main.scrollHeight > main.clientHeight + 1;) page.style.zoom = z *= 0.96;
+  }
   const me = S?.me && P(S.me);
   const mode = S ? (S.phase === 'lobby' ? S.set.mode : S.mode) : 'hatke';
-  if (scene !== mode) { scene = mode; const wide = innerWidth > innerHeight * 1.3 && (mode === 'bomb' || mode === 'ulta'); $('scene').className = wide ? 'wide' : ''; $('scene').innerHTML = wide ? `<div>${SCENE[mode]}</div>`.repeat(3) : SCENE[mode]; for (const k in SCENE) document.body.classList.toggle('m-' + k, k === mode); document.querySelector('meta[name=theme-color]').content = THEME[mode]; }
+  const wide = innerWidth > innerHeight * 1.1, art = mode + wide;
+  if (scene !== art) { scene = art; $('scene').innerHTML = (wide ? WIDE : SCENE)[mode]; for (const k in SCENE) document.body.classList.toggle('m-' + k, k === mode); document.querySelector('meta[name=theme-color]').content = THEME[mode]; }
   if (sheet && $('menu').open) { const f = document.activeElement?.dataset; $('menu').innerHTML = setSheet(); if (f?.v) $('menu').querySelector(`[data-v="${f.v}"]${f.k ? `[data-k="${f.k}"]` : ''}`)?.focus(); }
   const early = S?.phase === 'reveal' && performance.now() - phaseAt < diveSecs(S) * 1000 - 20 ? S.result.rows.find((r) => r.pid === S.me)?.pts || 0 : 0;
-  $('top').hidden = !S;
   if (S) { $('menuBtn').textContent = S.code; $('mine').textContent = me && S.phase !== 'lobby' && S.mode !== 'bomb' ? `${me.score - early} pts` : ''; }
   const bomb = S?.phase === 'bomb';
   document.body.classList.toggle('hot', !!(bomb && S.me && S.holder === S.me));
@@ -521,6 +537,6 @@ const vv = window.visualViewport;
 if (vv) { const fit = () => { if (vv.scale > 1.01) return; document.body.style.height = vv.height + 'px'; scrollTo(0, 0); }; vv.addEventListener('resize', fit); fit(); }
 
 document.addEventListener('fullscreenchange', () => { if (tv) render(); });
-let wide = big(); addEventListener('resize', () => { if (!S && wide !== big()) { wide = big(); saveMe(); render(); } });
+let wide = big(); addEventListener('resize', () => { if (S) { render(); setTimeout(render, 150); } if (!S && wide !== big()) { wide = big(); saveMe(); render(); } });
 
 if (tv && room) { joined = true; render(); connect(); keepAwake(); } else render();

@@ -13,7 +13,6 @@ body.m-ulta{--bg:#a3195b;--deep:#7d1048;--line:#d65a94;--dim:#ffd0e2}
 body.m-team{--bg:#15385c;--deep:#0d2640;--line:#3f6d9b;--dim:#b9d4ee}
 #scene{position:fixed;inset:0;z-index:-1;overflow:hidden;transition:opacity .2s}
 #scene svg{position:absolute;inset:0;width:100%;height:100%}
-#scene.wide{display:flex}#scene.wide div{position:relative;flex:1}
 #scene .bunting{top:58px;height:46px}
 .m-ulta main{padding-top:46px}
 body.hot #scene{opacity:0}
@@ -48,7 +47,7 @@ main{flex:1;overflow:hidden auto;overscroll-behavior:contain;padding:18px 16px 2
 label{font-weight:700;display:block;margin-bottom:6px}
 .dim{color:var(--dim)}
 
-.home{max-width:440px;margin:0 auto;display:grid;gap:18px}
+.home,.play{display:grid;gap:18px}.home{max-width:440px;margin:0 auto}
 .poster{position:relative;text-align:center;padding-top:4px}
 .poster .bombsvg{width:min(52vw,220px);display:block;margin:0 auto -34px}
 .poster h1{font-size:clamp(84px,27vw,128px);line-height:.86;color:var(--yel);-webkit-text-stroke:10px var(--dark);paint-order:stroke fill;position:relative}
@@ -83,7 +82,7 @@ label{font-weight:700;display:block;margin-bottom:6px}
 .p.done{background:var(--green);color:#fff}
 .p button{min-height:32px;width:32px;margin:-5px -11px -5px -2px;font-size:20px;line-height:1;opacity:.7}
 .p.t0{background:#2f74bb;color:#fff}.p.t1{background:var(--yel);color:var(--dark)}
-.foot{position:sticky;bottom:-24px;background:linear-gradient(transparent,rgb(0 0 0/.5) 40px);margin-inline:-16px;padding-inline:16px!important;padding:22px 0 22px;margin-bottom:-24px}
+.foot{position:sticky;bottom:-24px;background:linear-gradient(transparent,rgb(0 0 0/.4) 35%,rgb(0 0 0/.4) 65%,transparent);margin-inline:-16px;padding-inline:16px!important;padding:22px 0 22px;margin-bottom:-24px}
 
 .center{min-height:100%;display:grid;align-content:center;justify-items:center;text-align:center;gap:14px}
 .big{font-size:clamp(46px,14vw,76px)}
@@ -128,7 +127,7 @@ body.hot .q{background:var(--dark);color:var(--yel)}
 @keyframes bub{to{transform:translateY(-420px);opacity:0}}
 .mark{position:absolute;inset-inline:0;padding-left:8px;font-size:14px;line-height:1.2;font-weight:700;border-top:2px dashed rgb(255 255 255/.28)}
 /* Two narrow wells: labels sit above the line, clear of the avatars on it. */
-.w0 .mark,.w1 .mark{border-top:0;border-bottom:2px dashed rgb(255 255 255/.28);padding-bottom:20px;transform:translateY(-100%)}
+.mark.up{border-top:0;border-bottom:2px dashed rgb(255 255 255/.28);padding-bottom:20px;transform:translateY(-100%)}
 .mark.rt{padding-left:0;padding-right:8px;text-align:right}
 .dv{position:absolute;width:80px;margin:-20px 0 0 -40px;text-align:center;line-height:1.05;animation:dive var(--t) cubic-bezier(.35,.2,.55,1) both;animation-delay:calc(.45s - var(--el,0s))}
 .gem i{animation:gem 1.1s ease-in-out infinite alternate;animation-delay:calc(var(--T,0s) - var(--el,0s))}
@@ -221,7 +220,7 @@ dialog{border:0;border-radius:20px;background:var(--bg);color:var(--ink);width:m
 dialog::backdrop{background:rgb(30 0 5/.75)}
 dialog h2{font-size:32px;margin-bottom:14px}
 
-.tv main{max-width:1440px;font-size:22px;padding:24px 160px 24px 40px}
+.tv main{max-width:1440px;font-size:22px;padding:24px 150px}
 .tv .tvq{position:fixed;right:20px;bottom:20px;background:var(--paper);color:var(--dark);border-radius:14px;padding:10px;text-align:center;font-weight:800;z-index:5}
 .tv .tvq svg{width:104px;display:block}
 .tv .rows{grid-template-columns:1fr 1fr}.tv .r{padding-block:4px}.tv .r .av{font-size:32px}
@@ -238,12 +237,12 @@ dialog h2{font-size:32px;margin-bottom:14px}
 /* Laptop or TV as the shared screen */
 .astv{display:grid;gap:6px;text-align:center}.astv p{margin:0}.or{text-align:center;opacity:.8;margin:0}
 .tvlob{display:grid;grid-template-columns:minmax(300px,1fr) 1.3fr;gap:48px;align-items:center;min-height:76vh}
-.tv .tvlob{margin-right:-120px}
+.tv .tvlob{margin-inline:-100px}
 .tvjoin{background:var(--paper);color:var(--dark);border-radius:24px;padding:24px;text-align:center}
 .tvjoin svg{width:min(100%,46vh);display:block;margin:0 auto 8px}.tvjoin p{margin:0;font-weight:700;font-size:24px}.tvjoin .dim{font-size:18px;color:inherit}
 .tvjoin b{font-size:72px;line-height:1.1;letter-spacing:.12em}
 .tvside{display:grid;gap:22px}.tvside .big{text-align:left}.tvside p{margin:0}
-.tvfull{position:fixed;right:20px;top:14px;width:auto;padding:0 20px;font-size:18px;min-height:46px;z-index:6}
+.tvfull{position:fixed;right:14px;top:8px;width:auto;padding:0 18px;font-size:16px;min-height:44px;z-index:6;box-shadow:none}
 .stands{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}.stands b{color:var(--yel);margin-left:6px}
 .tv .askv .q{padding:34px 24px;margin-top:5vh}.tv .askv .q h2{font-size:clamp(48px,6vw,92px);line-height:1.1}.tv .askv .q small{font-size:24px}
 .tv .tell{font-size:28px;font-weight:700}
@@ -253,3 +252,36 @@ dialog h2{font-size:32px;margin-bottom:14px}
 .tv .stackv:has(>.stands){gap:12px}
 .stands .t1 b{color:inherit}
 .tv .wells:has(.w1) .well{height:max(250px,39vh)}
+
+.lead{font-size:21px;font-weight:700}
+/* Laptop: poster and TV button on the left, playing on this device on the right, so nothing scrolls */
+main:has(.split){max-width:1100px;display:grid;align-content:safe center}
+.split{max-width:none;width:100%;grid-template-columns:1fr 1fr;gap:20px 64px}
+.split .poster,.split .astv{grid-column:1}.split .poster{align-self:end}.split .poster .bombsvg{width:200px}
+.split .astv{align-self:start}.split .or{grid-column:2;grid-row:1;align-self:end;font-size:20px;font-weight:700;opacity:1}
+.split .play{grid-column:2;grid-row:2}
+.split:has(.or){grid-template-rows:auto auto}
+/* TV: everything large, centred and filling the screen */
+.tv .center{gap:22px}.tv .center .big{font-size:clamp(76px,9vw,150px)}.tv .lead{font-size:36px;line-height:1.25}.tv .center .dim{font-size:26px}
+.tv .askv .q{margin-top:3vh}.tv .askv .wait{margin:auto 0;gap:16px;width:100%}
+.tv .askv .stand{gap:10px 16px}.tv .askv .lip{display:none}
+.tv .askv .wait>p:not(.tell){font-size:24px}
+.tv .r.grp{padding:14px 22px}.tv .r.grp b{font-size:38px}.tv .r.grp .pts{font-size:44px}.tv .r.grp .faces{font-size:22px}.tv .faces i{font-size:34px}
+.tv .stands .p{font-size:24px;padding:6px 16px 6px 12px}.tv .stands .p i{font-size:28px}
+.tv .pod{max-width:300px;font-size:26px}.tv .face{font-size:76px;line-height:100px}.tv .r1 .face{font-size:104px;line-height:130px;margin-bottom:30px}
+.tv .garland{width:170px;margin-left:-85px}.tv .blk{height:90px;font-size:50px}.tv .r2 .blk{height:130px}.tv .r1 .blk{height:180px;font-size:76px}
+.tv .podium.team .pod{max-width:640px}.tv .crew{font-size:84px}.tv .podium.team .garland{width:120px;margin:0}.tv .podium.team .blk{height:80px;font-size:50px}
+.tv .r.grp .faces span{font-size:22px}.tv .stackv:not(.notes){min-height:100%;align-content:center}
+.tv .m-ulta main,.tv.m-ulta main{padding-top:58px}
+.tv .many .dv em{-webkit-line-clamp:1}
+.tv .stands:has(>:nth-child(9)) .p{font-size:18px;padding:3px 11px 3px 8px}.tv .stands:has(>:nth-child(9)) .p i{font-size:21px}.tv .stands:has(>:nth-child(9)){gap:7px}
+.tv .podium~.rows:has(>:nth-child(5)){grid-template-columns:repeat(4,1fr)}
+.tv .wells .well,.tv .wells:has(.w1) .well{height:max(360px,44vh)}.tv .wells:not(:has(.w1)) .well{height:max(360px,49vh)}
+.try button{line-height:1.15;padding:6px 10px;font-size:16px}
+/* Sizes below are for a 1440 by 810 page; app.js scales it to the screen through --z */
+.tv main{max-width:none;padding:calc(24px*var(--z,1)) calc(150px*var(--z,1))}
+.tv .m-ulta main,.tv.m-ulta main{padding-top:calc(58px*var(--z,1))}
+.tv header,.tv .tvq,.tv .tvfull,.tv .bunting{zoom:var(--z,1)}.tv #scene .bunting{inset:58px 0 auto;width:100%}
+.tv .wells .well,.tv .wells:has(.w1) .well{height:360px}.tv .wells:not(:has(.w1)) .well{height:396px}
+.tv .circle{width:540px}.tv .tvlob{min-height:640px}.tv .tvjoin svg{width:min(100%,370px)}
+.tv .askv .q{margin-top:24px}.tv .askv .q h2{font-size:86px}.tv .center .big{font-size:130px}.tv .stackv>.big{font-size:76px}.tv .tvside .big{font-size:76px}
