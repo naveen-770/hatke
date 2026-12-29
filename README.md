@@ -9,3 +9,14 @@ A party game for up to 15 phones, with an optional big screen. Four modes: Hatke
 
 Questions live in `src/bank.txt` (four lines per question, most obvious answers first) and `src/ulta.txt` (one per line).
 Big screen: open `/tv/ROOMCODE`. Preview the New Year countdown: `/?midnight=1`.
+
+## Setting up on another computer
+
+1. Install [Node.js](https://nodejs.org) 20 or newer and [Git](https://git-scm.com).
+2. `git clone https://github.com/naveen-770/hatke.git`, then `cd hatke`
+3. `npm install`
+4. `npm run dev`
+
+Before you start work, run `git pull`. To share changes: `git add -A`, `git commit -m "what changed"`, `git push`.
+
+`npm run deploy` publishes to whichever Cloudflare account is signed in on that computer (`npx wrangler login`), so only the owner's account updates the live game. Pushing to GitHub does not update it.
