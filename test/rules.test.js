@@ -215,3 +215,32 @@ test('a double tap changes the question once', () => {
   g.act(g.s.host, m); g.act(g.s.host, m);
   assert.equal(g.s.g.swaps, 1);
 });
+
+test('a crafted message cannot crash the game', () => {
+  const trap = { toString: null, valueOf: null };
+  const { g, ids } = party('hatke');
+  assert.doesNotThrow(() => g.join({ token: trap, name: trap }));
+  assert.doesNotThrow(() => g.join({ token: 'token-9999', name: trap, seen: trap }));
+  assert.doesNotThrow(() => { say(g, ids[1], trap); g.act(ids[0], { t: 'kick', id: trap }); });
+  assert.equal(g.ids().length, 4);
+});
+
+test('picking a Sutli Bomb category that was not offered does nothing', () => {
+  const { g, ids } = party('bomb', 3);
+  g.s.phase = 'pick'; g.s.g.picker = ids[0]; g.s.g.options = [g.s.g.qid];
+  const round = g.s.g.round;
+  for (const i of ['length', 'map', -1, 9, {}]) assert.doesNotThrow(() => g.act(ids[0], { t: 'cat', i }));
+  assert.equal(g.s.g.round, round);
+  assert.equal(g.s.phase, 'pick');
+});
+
+test('after a restart nothing is left waiting for the AI', () => {
+  const { g, ids } = party('hatke');
+  g.ai = true;
+  say(g, ids[1], junk());
+  assert.ok(g.view(ids[1]).mine.checking);
+  const again = new Game(JSON.parse(JSON.stringify(g.s)));
+  again.forgetChecks();
+  assert.equal(again.view(ids[1]).mine.checking, false);
+  assert.ok(again.view(ids[1]).mine.draft, 'the answer is still there to retry or put to a vote');
+});

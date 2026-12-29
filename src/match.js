@@ -125,6 +125,10 @@ const SAME = [
   ['money', 'paisa', 'paise'], ['brother', 'bhai', 'bro', 'bhaiya'], ['sister', 'behen', 'didi'], ['dhoni', 'msd', 'ms dhoni', 'mahi'], ['hyderabad', 'hyd'], ['old monk', 'rum'],
   ['1', 'one', 'ek'], ['2', 'two'], ['3', 'three', 'teen'], ['4', 'four', 'char'], ['5', 'five', 'paanch'], ['6', 'six'], ['7', 'seven', 'saat'], ['8', 'eight', 'aath'], ['9', 'nine', 'nau'], ['10', 'ten', 'das'],
   ['11', 'eleven'], ['13', 'thirteen'], ['21', 'twenty one'], ['42', 'forty two'], ['50', 'fifty', 'pachaas'], ['69', 'sixty nine'], ['99', 'ninety nine'], ['100', 'hundred', 'one hundred', 'sau'],
+  // Two words for one thing, which spelling rules cannot see.
+  ['toothbrush', 'brush'], ['toothpaste', 'paste'], ['earphones', 'earphone', 'headphones', 'headphone', 'earbuds', 'airpods'],
+  ['specs', 'spectacles', 'glasses', 'chashma'], ['underwear', 'undergarments', 'innerwear', 'undies', 'chaddi'], ['slippers', 'slipper', 'chappal', 'chappals'],
+  ['keys', 'key', 'chabi', 'chaabi'], ['medicines', 'medicine', 'meds', 'dawai'], ['fridge', 'refrigerator'], ['tv', 'television'],
  ['invisible', 'invisibility', 'invisible hona'], ['height', 'their height'], ['shaadi kab', 'shaadi kab karoge', 'shaadi kab hai', 'when are you getting married', 'shaadi kab kar rahe ho'],
 ];
 const sameKey = new Map();
