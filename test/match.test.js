@@ -50,3 +50,9 @@ test('everyday spellings and plurals are the same answer, different words are no
   for (const [a, b] of [['chai', 'chaai'], ['Chai', 'chaii'], ['chai', 'cha'], ['bhai', 'bhaai'], ['mithai', 'mithaai'], ['malai', 'malaai'], ['momo', 'momos'], ['beer', 'beers'], ['nahi', 'nahin'], ['mummy', 'mommy'], ['srk', 'shahrukh']]) assert.ok(sameAnswer(a, b), `${a} = ${b}`);
   for (const [a, b] of [['chai', 'char'], ['pani', 'pizza'], ['bhai', 'bhabhi'], ['bus', 'boss'], ['malai', 'mali'], ['nahi', 'nani'], ['gas', 'ga'], ['tea', 'ten']]) assert.ok(!sameAnswer(a, b), `${a} is not ${b}`);
 });
+
+test('Ulta Hatke joins two words for the same thing', () => {
+  const groups = (a, b) => cluster([{ pid: 1, text: a }, { pid: 2, text: b }]).length;
+  for (const [a, b] of [['toothbrush', 'brush'], ['Tooth brush', 'my brush'], ['toothpaste', 'paste'], ['earphones', 'headphone'], ['specs', 'glasses'], ['chappal', 'slippers'], ['keys', 'chabi'], ['medicines', 'dawai'], ['fridge', 'refrigerator']]) assert.equal(groups(a, b), 1, `${a} = ${b}`);
+  for (const [a, b] of [['toothbrush', 'toothpaste'], ['apple', 'pineapple'], ['ball', 'football'], ['charger', 'wallet']]) assert.equal(groups(a, b), 2, `${a} is not ${b}`);
+});
