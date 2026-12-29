@@ -14,6 +14,7 @@ export class Room extends DurableObject {
     ctx.blockConcurrencyWhile(async () => {
       const s = await ctx.storage.get('s');
       this.game = s ? new Game(s) : null;
+      this.game?.forgetChecks(); // AI calls do not survive a restart
       this.syncOnline();
     });
   }
@@ -77,6 +78,7 @@ export class Room extends DurableObject {
         this.send(ws, { t: 'state', s: this.game.view(null) });
         return this.heard();
       }
+      if (meta.pid) return; // one seat per connection, so nobody can fill the room from one socket
       const r = this.game.join(m);
       if (r.error) {
         this.send(ws, { t: 'fatal', code: r.code, msg: r.error });
@@ -100,7 +102,7 @@ export class Room extends DurableObject {
     if (!meta.pid || !this.game.s.players[meta.pid]) return;
 
     if (m.t === 'emo') {
-      const e = Number(m.e);
+      const e = typeof m.e === 'object' ? -1 : Number(m.e);
       if (Number.isInteger(e) && e >= 0 && e < 6) this.toAll({ t: 'emo', e, id: meta.pid });
       return;
     }

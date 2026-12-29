@@ -4,7 +4,7 @@ import WebSocket from 'ws';
 import { parseBank } from '../src/match.js';
 
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : process.argv[i + 1]?.startsWith('--') || process.argv[i + 1] === undefined ? true : process.argv[i + 1]; };
-const URL_ = arg('url', 'http://localhost:8799'), ROOMS = +arg('rooms', 1), N = +arg('players', 15), MODE = arg('mode', 'hatke'), SECS = +arg('secs', 50), FLAKY = !!arg('flaky', false);
+const URL_ = arg('url', 'http://localhost:8799'), ROOMS = +arg('rooms', 1), N = +arg('players', 15), MODE = arg('mode', 'hatke'), SECS = +arg('secs', 50), FLAKY = !!arg('flaky', false), SWAP = !!arg('swap', false), AI = !!arg('ai', false); // --swap: the host changes questions. --ai: leave the judge on (uses the day's checks)
 const GIVEN = arg('room', null);
 const bank = parseBank(fs.readFileSync(new URL('../src/bank.txt', import.meta.url), 'utf8'));
 const find = new Map(bank.map((q) => [q.q, q]));
@@ -39,7 +39,7 @@ class Bot {
     if (s.phase === 'bomb' && ('fuse' in s || s.deadline)) problems.push('fuse leaked');
     if (s.phase === 'ask' && s.players.some((p) => 'answer' in p)) problems.push('answer leaked');
     if (s.phase === 'intro' && !this.key.includes('intro')) this.gno = (this.gno || 0) + 1;
-    const key = [this.gno, s.phase, s.round, s.turn].join();
+    const key = [this.gno, s.phase, s.round, s.turn, s.swaps].join();
     if (key === this.key) return;
     this.key = key;
     const ck = this.room + key;
@@ -47,17 +47,18 @@ class Bot {
     if (!first) { changes.set(ck, performance.now()); this.once(s); } else { const d = performance.now() - first; if (d < 5000 && !FLAKY) spread.push(d); }
     this.play(s);
   }
-  once(s) { if (s.phase === 'ask') stats.rounds++; if (s.phase === 'boom') stats.booms++; if (s.phase === 'over') stats.games++; if (s.phase === 'vote') stats.votes++; }
+  once(s) { if (s.phase === 'ask') stats.rounds++; if (s.swaps) this.most = Math.max(this.most || 0, s.swaps); if (s.swaps > 3) problems.push('more than 3 changes'); if (s.phase === 'boom') stats.booms++; if (s.phase === 'over') stats.games++; if (s.phase === 'vote') stats.votes++; }
   word(s) {
     if (Math.random() < 0.12) return 'zxq' + Math.random().toString(36).slice(2, 8);
     const q = find.get(s.q.text);
     return q ? pick(q.answers).name : pick(['chai', 'tea', 'biryani', 'goa', '7']);
   }
   async play(s) {
-    const r = s.round, key = this.key, same = () => this.key === key && !stop;
+    if (SWAP && s.canHost && ['ask', 'get'].includes(s.phase) && Math.random() < 0.35) setTimeout(() => { for (let i = 0; i < 2; i++) this.tx({ t: 'swap', r: s.round, v: s.swaps }); }, 200 + Math.random() * 2500); // twice: a double tap
+    const r = s.round, v = s.swaps, key = this.key, same = () => this.key === key && !stop;
     if (s.phase === 'ask') {
       await wait(300 + Math.random() * 3000);
-      for (let k = 0; k < 4 && same() && (!this.s.mine || this.s.mine.draft); k++) { if (this.s.mine?.draft && Math.random() < 0.6) { this.tx({ t: 'keep', r }); await wait(500); continue; } this.tx({ t: 'answer', r, text: this.word(s), dbl: Math.random() < 0.2 }); await wait(500); }
+      for (let k = 0; k < 4 && same() && (!this.s.mine || this.s.mine.draft); k++) { if (this.s.mine?.draft && Math.random() < 0.6) { this.tx({ t: 'keep', r, v }); await wait(500); continue; } this.tx({ t: 'answer', r, v, text: this.word(s), dbl: Math.random() < 0.2 }); await wait(500); }
     } else if (s.phase === 'vote') {
       await wait(300 + Math.random() * 900);
       if (same()) for (const x of s.pending) if (x.pid !== s.me) this.tx({ t: 'vote', r, id: x.pid, d: Math.floor(Math.random() * 4) });
@@ -75,7 +76,7 @@ class Bot {
 
 const t0 = Date.now();
 const rooms = await Promise.all(Array.from({ length: ROOMS }, async () => {
-  const code = GIVEN || (await (await fetch(URL_ + '/api/new?noai', { method: 'POST' })).json()).code;
+  const code = GIVEN || (await (await fetch(URL_ + '/api/new' + (AI ? '' : '?noai'), { method: 'POST' })).json()).code;
   const bots = [];
   for (let i = 0; i < N; i++) { bots.push(new Bot(code, i)); await wait(20); }
   for (let k = 0; k < 100 && !bots.every((b) => b.s || b.fatal); k++) await wait(100);
@@ -100,5 +101,5 @@ for (const { code, bots } of rooms) {
   if (live.some((b) => b.ws.readyState !== 1)) problems.push(`${code}: a phone never came back`);
 }
 stop = true; rooms.forEach((r) => r.bots.forEach((b) => b.ws.terminate()));
-console.log(JSON.stringify({ mode: MODE, rooms: ROOMS, players: N, flaky: FLAKY, roundTripMs: { median: pct(rtt, 0.5), p95: pct(rtt, 0.95), p99: pct(rtt, 0.99), max: pct(rtt, 1) }, gapBetweenPhonesMs: { median: pct(spread, 0.5), p99: pct(spread, 0.99) }, games: stats.games, rounds: stats.rounds, votes: stats.votes, booms: stats.booms, updates: stats.states, avgBytes: Math.round(stats.bytes / stats.states), refused: refused.length, drops: stats.drops, rejoined: stats.rejoined, problems: [...new Set(problems)].slice(0, 8), problemCount: problems.length }));
+console.log(JSON.stringify({ mode: MODE, rooms: ROOMS, players: N, flaky: FLAKY, roundTripMs: { median: pct(rtt, 0.5), p95: pct(rtt, 0.95), p99: pct(rtt, 0.99), max: pct(rtt, 1) }, gapBetweenPhonesMs: { median: pct(spread, 0.5), p99: pct(spread, 0.99) }, games: stats.games, rounds: stats.rounds, votes: stats.votes, booms: stats.booms, updates: stats.states, avgBytes: Math.round(stats.bytes / stats.states), refused: refused.length, mostChanges: Math.max(0, ...rooms.flatMap((r) => r.bots.map((b) => b.most || 0))), drops: stats.drops, rejoined: stats.rejoined, problems: [...new Set(problems)].slice(0, 8), problemCount: problems.length }));
 process.exit(problems.length ? 1 : 0);

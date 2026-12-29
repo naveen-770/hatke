@@ -38,7 +38,8 @@ const SIPS = ['Ek sip. Paani bhi chalega.', 'Do chhote sip, ya ek glass paani.',
 const rnd = (n) => Math.floor(Math.random() * n);
 const pick = (a) => a[rnd(a.length)];
 const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-const text = (s, n) => String(s ?? '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+// Only real text counts: a crafted message can carry anything, and turning some objects into text throws.
+const text = (s, n) => (typeof s === 'string' ? s : '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 
 export class Game {
   static fresh(code) {
@@ -60,6 +61,13 @@ export class Game {
     const id = this.s.jobs = (this.s.jobs || 0) + 1;
     this.jobs.push({ id, pid, q: this.q, text: typed, bomb: g.mode === 'bomb' });
     return id;
+  }
+
+  // Nothing is left waiting for a reply that will never come: the friends decide instead.
+  forgetChecks() {
+    const g = this.s.g;
+    if (!g) return;
+    for (const x of [...Object.values(g.answers || {}), ...(g.said || []), ...(g.last ? [g.last] : [])]) delete x.job;
   }
 
   // v is null when the AI was slow or down: then everything works as if there were no AI.
@@ -175,6 +183,7 @@ export class Game {
 
   // ---------- messages ----------
   act(pid, m) {
+    if (m.id !== undefined && m.id !== null && typeof m.id !== 'string') return;
     const s = this.s;
     const now = Date.now();
     const host = this.canHost(pid);
@@ -200,7 +209,7 @@ export class Game {
       case 'card': return this.card(pid, m, now);
       case 'phoonk': return this.phoonk(pid, now);
       case 'cat':
-        if (s.phase !== 'pick' || s.g.picker !== pid || !s.g.options[m.i]) return;
+        if (s.phase !== 'pick' || s.g.picker !== pid || !Number.isInteger(m.i) || !s.g.options[m.i]) return;
         this.showCategory(s.g.options[m.i], now); return ok;
     }
   }
