@@ -120,6 +120,7 @@ export class Room extends DurableObject {
     }
     this.dispatch();
     if (res.changed) await this.commit();
+    else if (res.save) await this.ctx.storage.put('s', this.game.s); // nothing to show anyone
   }
 
   // Tells the phones when the TV starts or stops making the sound.
@@ -163,6 +164,7 @@ export class Room extends DurableObject {
     }
     this.game.ai = !this.game.s.noai && this.judge.up;
     this.game.tick(Date.now()); // an Ulta Hatke round that runs out of time asks the AI from here
+    for (const n of this.game.notes.splice(0)) for (const ws of this.ctx.getWebSockets()) if (this.meta(ws).pid === n.pid) this.send(ws, { t: 'toast', msg: n.msg, bad: n.bad });
     this.dispatch();
     await this.commit(false);
   }

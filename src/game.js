@@ -51,7 +51,7 @@ export class Game {
     };
   }
 
-  constructor(s) { this.s = s; this.online = new Set(); this.ai = false; this.jobs = []; }
+  constructor(s) { this.s = s; this.online = new Set(); this.ai = false; this.jobs = []; this.notes = []; }
 
   // Puts an unlisted answer in line for the AI judge. The room sends it off and calls verdict() with the reply.
   // Returns 0 when there is no AI, or this player has used their checks, and then only the friends decide.
@@ -209,7 +209,10 @@ export class Game {
       case 'next': if (!host || !['reveal', 'vote', 'boom'].includes(s.phase) || m.r !== s.g.round || (m.p && m.p !== s.phase)) return; // m.p: a double tap on "Finish voting" must not also skip the results
         this.advance(now); return ok;
       case 'swap': if (!host) return; return this.swap(m, now);
-      case 'answer': return s.g?.mode === 'bomb' ? this.bombAnswer(pid, m, now) : this.answer(pid, m, now);
+      case 'answer':
+        delete s.g?.typed?.[pid];
+        return s.g?.mode === 'bomb' ? this.bombAnswer(pid, m, now) : this.answer(pid, m, now);
+      case 'typing': return this.typing(pid, m);
       case 'keep': return this.keep(pid, m, now);
       case 'vote': return this.vote(pid, m);
       case 'jhooth': return this.jhooth(pid, now);
@@ -299,7 +302,7 @@ export class Game {
     if (!w || w > now + 5) return;
     if (this.s.phase === 'bomb') {
       const g = this.s.g;
-      if (now >= g.fuse) return this.boom(now);
+      if (now >= g.fuse) return this.lastWord(now) || this.boom(now);
       g.seen = now;
       g.heat = g.heats.filter((h) => h <= now).length;
       return;
@@ -311,7 +314,7 @@ export class Game {
     const s = this.s;
     switch (s.phase) {
       case 'intro': return s.g.mode === 'bomb' ? this.nextCategory(now) : this.ask(now);
-      case 'ask': return this.lock(now);
+      case 'ask': return this.sendTyped(now) ? undefined : this.lock(now);
       case 'vote': return this.reveal(now);
       case 'match': return this.reveal(now); // the AI did not reply: score by spelling
       case 'reveal': return s.g.round >= s.g.total ? this.over() : this.ask(now);
@@ -348,6 +351,7 @@ export class Game {
     this.useQuestion(q);
     s.g.qid = q.id;
     s.g.answers = {};
+    s.g.typed = {};
     s.g.checks = {};
     s.g.pending = null;
     s.g.result = null;
@@ -377,10 +381,40 @@ export class Game {
   // True when a message was sent for a question that has since been changed.
   stale(m) { return (m.v ?? 0) !== (this.s.g.swaps || 0); }
 
-  answer(pid, m, now) {
+  // What a player has in the box but has not sent. It is sent for them if time runs out. No one else is ever shown it.
+  typing(pid, m) {
+    const s = this.s, g = s.g;
+    if (!g || !(s.phase === 'ask' || (s.phase === 'bomb' && g.holder === pid && m.turn === g.turn))) return;
+    if (m.r !== g.round || this.stale(m) || typeof m.text !== 'string') return;
+    const t = text(m.text, MAX_TEXT);
+    g.typed ||= {};
+    if (t) g.typed[pid] = { text: t, dbl: !!m.dbl, turn: g.turn };
+    else delete g.typed[pid];
+    return { save: true };
+  }
+
+  // Time is up: what is still in a player's box goes through the same path as the Send button.
+  // True when one of those earned the usual extra seconds (not on our list), so the round is not over yet.
+  sendTyped(now) {
+    const s = this.s, g = s.g;
+    const typed = Object.entries(g.typed || {});
+    g.typed = {};
+    let drafts = false;
+    for (const [pid, x] of typed) {
+      const a = g.answers[pid];
+      if (!s.players[pid] || (a && (!a.draft || a.text === x.text))) continue;
+      const res = this.answer(pid, { r: g.round, v: g.swaps, text: x.text, dbl: x.dbl }, now, true);
+      if (res.toast) this.notes.push({ pid, msg: res.toast, bad: !!res.bad });
+      else drafts ||= !!g.answers[pid].draft;
+    }
+    return drafts && s.deadline > now;
+  }
+
+  // late: sent by the room itself when time ran out, so the clock is not checked.
+  answer(pid, m, now, late) {
     const s = this.s;
     const g = s.g;
-    if (s.phase !== 'ask' || m.r !== g.round || now > s.deadline + GRACE) return { toast: 'Time up!', bad: true };
+    if (s.phase !== 'ask' || m.r !== g.round || (!late && now > s.deadline + GRACE)) return { toast: 'Time up!', bad: true };
     if (this.stale(m)) return { toast: 'The question changed. Answer the new one.', bad: true };
     const t = text(m.text, MAX_TEXT);
     if (!t || (g.mode !== 'ulta' && clean(t).length < 2)) return { toast: 'Type an answer first.', bad: true };
@@ -593,7 +627,7 @@ export class Game {
     s.g.qid = id;
     s.g.round++;
     this.useQuestion(this.q);
-    Object.assign(s.g, { said: [], checks: {}, rejected: [], last: null, warn: null, puffed: [], heat: 0, ext: 0, options: null, picker: null, turn: 0 });
+    Object.assign(s.g, { said: [], typed: {}, saved: {}, checks: {}, rejected: [], last: null, warn: null, puffed: [], heat: 0, ext: 0, options: null, picker: null, turn: 0 });
     s.phase = 'get';
     s.deadline = now + GET_READY;
   }
@@ -649,6 +683,22 @@ export class Game {
     const toast = this.prize(pid, a?.tier, g.last);
     this.pass(this.nextAlive(pid), now);
     return { changed: true, toast };
+  }
+
+  // The fuse ran out with something in the holder's box: it is sent for them, once per player on each bomb.
+  lastWord(now) {
+    const s = this.s, g = s.g, pid = g.holder, x = g.typed?.[pid];
+    g.saved ||= {};
+    if (!x || x.turn !== g.turn || g.saved[pid] || !s.players[pid]) return false;
+    // Already refused once: sending it again must not count as "I am sure".
+    if (g.warn?.turn === g.turn && sameAnswer(g.warn.text, x.text)) return false;
+    delete g.typed[pid];
+    const res = this.bombAnswer(pid, { text: x.text }, now);
+    if (res.toast) this.notes.push({ pid, msg: res.toast, bad: !!res.bad });
+    if (g.turn === x.turn) return false; // the Send button would not have passed it either
+    g.saved[pid] = true;
+    g.fuse = Math.max(g.fuse, now + 3000);
+    return true;
   }
 
   prize(pid, tier, last) {
