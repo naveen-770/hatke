@@ -206,7 +206,7 @@ export class Game {
         return ok;
       case 'start': if (!host || !['lobby', 'over'].includes(s.phase)) return; return this.start();
       case 'lobby': if (!host) return; s.phase = 'lobby'; s.g = null; s.deadline = null; return ok;
-      case 'next': if (!host || !['reveal', 'vote', 'boom'].includes(s.phase) || m.r !== s.g.round || (m.p && m.p !== s.phase)) return; // m.p: a double tap on "Finish voting" must not also skip the results
+      case 'next': if (!host || !(['reveal', 'vote', 'boom'].includes(s.phase) || (s.phase === 'intro' && !s.deadline && m.p === 'intro')) || m.r !== s.g.round || (m.p && m.p !== s.phase)) return; // m.p: a double tap on "Finish voting" must not also skip the results
         this.advance(now); return ok;
       case 'swap': if (!host) return; return this.swap(m, now);
       case 'answer':
@@ -286,7 +286,9 @@ export class Game {
       s.g.teamScore = [0, 0];
     }
     s.phase = 'intro';
-    s.deadline = Date.now() + 5000;
+    // The first time this room plays a game, How to play stays up until the host taps Let's go.
+    s.deadline = s.taught?.includes(mode) ? Date.now() + 5000 : null;
+    s.taught = [...new Set([...(s.taught || []), mode])];
     return { changed: true, ...(wider && { toast: 'Your topics are nearly used up, so other topics will come in too.' }) };
   }
 

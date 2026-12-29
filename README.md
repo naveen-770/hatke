@@ -16,7 +16,8 @@ A party game for up to 15 phones, with an optional TV screen. Think of an answer
 1. Open the link on a laptop connected to the TV and choose **Use this as the TV screen**. The laptop only shows the game; it is not a player.
 2. Click **Full screen with sound**. The sound now comes from the TV and the phones go quiet. Set the volume at the top left.
 3. Everyone scans the QR code. The first phone to join is the host and starts the games.
-4. After each result, the host taps **Next question** (or **Next round**) when everyone is ready.
+4. A **How to play** card shows for the game the host picks. The first time a room plays a game, it stays up until the host taps **Let's go**.
+5. After each result, the host taps **Next question** (or **Next round**) when everyone is ready.
 
 If time runs out while you are still typing, whatever is in the box is sent for you. In Sutli Bomb this can save you once on each bomb, under the same rules as tapping Send.
 

@@ -16,6 +16,13 @@ const MODE = {
   ulta: ['Ulta Hatke', 'The opposite: everyone tries to give the same answer.'],
   team: ['Team Dive', 'Two teams. No repeats inside a team. Match the other side and both get zero.'],
 };
+const HOW = {
+  hatke: ['Everyone gets the same question. Type one answer on your phone.', 'Rare answers score more: 20 for a common one, up to 100 for the rarest.', 'Said the same as a friend? You both get zero.', 'Tap 2x once if you are sure yours is the rarest. If not, you lose 50. The last question is worth triple.'],
+  bomb: ['Everyone gets one topic. When the bomb is on you, type an answer that fits and it moves on.', 'No repeats. Nobody knows when it will burst.', 'If it bursts on you, you lose a life. The last one standing wins.', 'You have one card that gets rid of the bomb without an answer. Rare answers can win you another.'],
+  ulta: ['Everyone gets the same question. Guess what your friends will say.', 'Type that answer. The more friends who say the same, the more you score.', 'With 3 or more players, if everyone matches you all get 50 extra.', 'No talking, no pointing!'],
+  team: ['Two teams, Blue and Yellow. Everyone types their own answer.', 'You can see what your team has said, so do not repeat it.', 'Rare answers score more. If the other team says the same thing, you both get zero.', 'The last question is worth triple. The team with more points wins.'],
+};
+const how = (mode) => `<div class="how"><h3>How to play ${MODE[mode][0]}</h3><ol>${HOW[mode].map((x) => `<li>${x}</li>`).join('')}</ol></div>`;
 const CARD = { reverse: ['Ulta ghuma', 'Reverse it, no answer needed'], skip: ['Aage badha', 'Pass it on, no answer needed'], throw: ['Fek de', 'Throw it at anyone'] };
 
 const path = location.pathname.split('/').filter(Boolean);
@@ -196,6 +203,8 @@ function apply(s) {
   }
   bed();
   render();
+  // A new game was picked: bring its How to play card into view.
+  if (!fresh && s.phase === 'lobby' && prev?.set.mode !== s.set.mode) main.querySelector('.how')?.scrollIntoView({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' });
   if (s.phase === 'ask' && fresh) say.focus({ preventScroll: true });
   // With the keyboard open there is little room, so bring "Try again" and "Ask friends to vote" into view.
   if (s.phase === 'ask' && s.mine?.draft && (s.mine.text !== (fresh ? null : prev?.mine?.text) || s.mine.checking !== prev.mine.checking)) main.querySelector('.try, .ai')?.scrollIntoView({ block: 'end' });
@@ -255,7 +264,7 @@ const tvLobby = () => {
   return `<div class="tvlob"><div class="tvjoin">${qr(link())}<p>Scan with your phone</p><p class="dim">or open ${esc(location.host)} and enter</p><b>${S.code}</b></div>
     <div class="tvside"><h2 class="big">${here.length ? `${here.length} in the room` : 'Phone nikaalo!'}</h2>
       ${S.players.length ? `<div class="ppl">${S.players.map((p) => chip(p, (team ? 't' + p.team : '') + (since('j' + p.id) < 0.8 ? ' pop' : ''), p.on ? (p.id === S.host ? ' <small>host</small>' : '') : ' <small>away</small>')).join('')}</div>` : '<p>The first phone to join becomes the host and starts the games.</p>'}
-      ${S.players.length ? `<div class="note"><b>${MODE[S.set.mode][0]}</b><br>${MODE[S.set.mode][1]}<br><small>${setLine()}</small></div><p class="dim">${here.length < 2 ? 'Waiting for more friends to join' : `${nm(S.host)} picks the game and starts it from their phone`}</p>` : ''}</div></div>`;
+      ${S.players.length ? `${how(S.set.mode)}<p class="dim">${setLine()}</p><p class="dim">${here.length < 2 ? 'Waiting for more friends to join' : `${nm(S.host)} picks the game and starts it from their phone`}</p>` : ''}</div></div>`;
 };
 // Scores so far, always in view on the big screen between questions.
 const standings = () => { const ps = [...S.players].sort((a, b) => b.score - a.score); return `<div class="stands late" aria-label="Scores so far">${ps.map((p, i) => `<span class="p ${S.mode === 'team' ? 't' + p.team : ''}">${i + 1}. <i>${AV[p.av]}</i>${esc(p.name)} <b>${p.score}</b></span>`).join('')}</div>`; };
@@ -293,12 +302,11 @@ const screens = {
       <div class="ppl">${S.players.map((p) => chip(p, (team ? 't' + p.team : '') + (since('j' + p.id) < 0.8 ? ' pop' : ''), (p.id === S.host ? ' <small>host</small>' : '') + kick(p))).join('')}</div>
       ${team && S.me ? `<div class="row"><button class="btn alt" data-a="team">Switch my team</button>${S.canHost ? '<button class="btn alt" data-a="shuffle">Shuffle teams</button>' : ''}</div>` : ''}
       <div class="modes">${Object.entries(MODE).map(([k, [t, d]]) => `<button data-a="set" data-k="mode" data-v="${k}" aria-pressed="${S.set.mode === k}" ${S.canHost ? '' : 'disabled'}><b>${t}</b><span>${d}</span></button>`).join('')}</div>
+      ${how(S.set.mode)}
       ${S.me ? `<div class="foot">${S.canHost ? `<button class="btn" data-a="start">Start ${MODE[S.set.mode][0]}</button>` : `<p class="dim" style="text-align:center">Waiting for ${nm(S.host)} to start</p>`}</div>` : ''}</div>`;
   },
   intro() {
-    const [t, d] = MODE[S.mode];
-    const more = { hatke: 'The last question is worth triple. Use 2x once if you are sure yours is the rarest.', bomb: 'Nobody knows when it bursts. You have one card to escape with.', ulta: 'No talking, no pointing!', team: 'You can see what your team has said.' }[S.mode];
-    return `<div class="center">${S.mode === 'bomb' ? BOMB : ''}<h2 class="big">${t}</h2><p class="lead">${d}</p><p class="dim">${more}</p></div>`;
+    return `<div class="center">${how(S.mode)}${S.deadline ? '<p class="dim">Get ready!</p>' : nextBtn()}</div>`;
   },
   ask() {
     const last = S.round === S.total && S.mode !== 'ulta';
@@ -417,7 +425,7 @@ const pen = (p) => (p ? `<div class="note"><b>${nm(p.pid)}:</b> ${esc(p.text)}</
 const teams = (R) => `<div class="versus">${[0, 1].map((t) => `<div>${t ? 'Yellow' : 'Blue'} team<b>${S.teamScore[t]}</b>${R ? `+${R.gain[t]} this round` : ''}</div>`).join('')}</div>`;
 // Results stay up until the host moves on. If the host's phone is away, everyone gets the button.
 const nextBtn = () => {
-  const label = S.phase === 'vote' ? 'Finish voting' : S.phase === 'boom' ? (S.players.filter((p) => p.lives).length > 1 ? 'Next round' : 'See the winner') : S.round >= S.total ? 'Final scores' : 'Next question';
+  const label = S.phase === 'intro' ? 'Let\'s go' : S.phase === 'vote' ? 'Finish voting' : S.phase === 'boom' ? (S.players.filter((p) => p.lives).length > 1 ? 'Next round' : 'See the winner') : S.round >= S.total ? 'Final scores' : 'Next question';
   if (S.canHost) return `<div class="foot"><button class="btn" data-a="next">${label}</button></div>`;
   return S.phase === 'vote' ? '' : `<p class="dim late" style="text-align:center">${P(S.host).on ? `Waiting for ${nm(S.host)} to tap ${label}` : `Anyone can tap ${label}`}</p>`;
 };
@@ -584,11 +592,12 @@ const actions = {
   join: enter, code: doJoinCode,
   other() { saveMe(); room = ''; history.replaceState(null, '', '/' + location.search); render(); },
   home() { location.href = '/'; }, reload() { location.reload(); },
+  how() { $('menu').innerHTML = `${how(S.phase === 'lobby' ? S.set.mode : S.mode)}<button class="btn" data-a="close">Got it</button>`; },
   settings() { sheet = 'set'; $('menu').innerHTML = setSheet(); $('menu').showModal(); },
   menu() {
     const d = $('menu');
     d.innerHTML = `<h2>Room ${S.code}</h2><div class="stackv"><div class="codebox">${qr(link())}<p>Friends can scan this any time, even mid-game.</p></div>
-      <button class="btn alt" data-a="share">Send the link</button>${tv ? '' : `<button class="btn alt" data-a="mute">${mute ? 'Turn sound on' : 'Turn sound off'}</button>`}
+      <button class="btn alt" data-a="how">How to play</button><button class="btn alt" data-a="share">Send the link</button>${tv ? '' : `<button class="btn alt" data-a="mute">${mute ? 'Turn sound on' : 'Turn sound off'}</button>`}
       ${tv ? '' : `<a class="btn alt" href="/tv/${S.code}" target="_blank" rel="noopener" style="text-decoration:none">Open the big screen view</a>`}
       ${S.canHost && S.phase !== 'lobby' ? '<button class="btn alt" data-a="lobby">End this game</button>' : ''}${S.me ? '<button class="btn alt" data-a="leave">Leave the room</button>' : ''}<button class="btn" data-a="close">Back to the game</button></div>`;
     d.showModal();

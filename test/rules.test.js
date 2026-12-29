@@ -127,6 +127,29 @@ test('bomb: a locked phone or a late friend gets in until the first bomb bursts'
   g.s.g.round = 2; assert.equal(g.s.g.lives[add(4)], 0, 'too late: a bhoot');
 });
 
+test('How to play waits for the host the first time a room plays a game, then takes 5 seconds', () => {
+  for (const mode of ['hatke', 'ulta', 'team', 'bomb']) {
+    const g = new Game(Game.fresh('TEST'));
+    const ids = [0, 1, 2, 3].map((i) => { const { pid } = g.join({ token: 'token-000' + i, name: 'P' + i }); g.online.add(pid); return pid; });
+    const go = { t: 'next', r: 0, p: 'intro' };
+    g.act(ids[0], { t: 'set', set: { mode } }); g.act(ids[0], { t: 'start' });
+    assert.equal(g.s.phase, 'intro'); assert.equal(g.nextWake(), null);
+    g.tick(Date.now() + 3600e3); assert.equal(g.s.phase, 'intro', 'an hour later it still waits');
+    g.act(ids[1], go); assert.equal(g.s.phase, 'intro', 'only the host moves on');
+    g.act(ids[0], go); const { phase } = g.s; assert.equal(phase, mode === 'bomb' ? 'get' : 'ask');
+    g.act(ids[0], go); assert.equal(g.s.phase, phase, 'a double tap skips nothing');
+    g.act(ids[0], { t: 'lobby' }); g.act(ids[0], { t: 'start' });
+    assert.ok(g.nextWake() <= Date.now() + 5000, 'the second time it is short');
+    g.act(ids[0], go); assert.equal(g.s.phase, 'intro', 'and a late tap does nothing');
+    g.act(ids[0], { t: 'lobby' }); g.act(ids[0], { t: 'set', set: { mode: mode === 'ulta' ? 'team' : 'ulta' } }); g.act(ids[0], { t: 'start' });
+    assert.equal(g.nextWake(), null, 'a different game waits again');
+    g.online.delete(ids[0]); g.act(ids[2], go); assert.notEqual(g.s.phase, 'intro', 'anyone can when the host is away');
+  }
+  const old = Game.fresh('TEST'); delete old.taught; // a room saved before this existed
+  const g = new Game(old); const { pid } = g.join({ token: 'token-0000', name: 'A' }); g.online.add(pid);
+  g.act(pid, { t: 'start' }); assert.equal(g.s.phase, 'intro');
+});
+
 test('results wait for the host, or for anyone when the host is away', () => {
   for (const mode of ['hatke', 'ulta', 'team', 'bomb']) {
     const { g, ids } = party(mode, 4);

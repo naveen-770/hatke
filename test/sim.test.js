@@ -38,10 +38,10 @@ function play(mode, n, chaos) {
         if (Math.random() < 0.05) g.act(id, { t: 'phoonk' });
       }
     }
-    if (['reveal', 'boom'].includes(s.phase) && host() && Math.random() < 0.05) g.act(host(), { t: 'next', r: s.g.round, p: s.phase });
+    if (['reveal', 'boom', 'intro'].includes(s.phase) && host() && Math.random() < 0.05) g.act(host(), { t: 'next', r: s.g.round, p: s.phase });
     g.settle(); g.tick(now);
     const w = g.nextWake();
-    if (['reveal', 'boom'].includes(s.phase)) assert.equal(w, null, 'results wait for the host'); else if (s.phase !== 'over') assert.ok(Number.isFinite(w), `${g.s.phase} has no timer`);
+    if (['reveal', 'boom', 'intro'].includes(s.phase)) assert.equal(w, null, 'results and How to play wait for the host'); else if (s.phase !== 'over') assert.ok(Number.isFinite(w), `${g.s.phase} has no timer`);
     if (g.s.phase === 'bomb') assert.ok(g.s.players[g.s.g.holder] && g.s.g.lives[g.s.g.holder] > 0, 'bomb held by nobody who is alive');
     if (steps % 12 === 0 || g.s.phase === 'over') for (const v of [null, ...g.ids()]) JSON.stringify(g.view(v));
     assert.ok(g.ids().length <= 15);

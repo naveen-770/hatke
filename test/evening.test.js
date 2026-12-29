@@ -73,6 +73,7 @@ function evening(chaos) {
             else if (chance(0.002)) act(id, { t: 'phoonk' });
           }
         }
+        if (g.s.phase === 'intro' && !g.s.deadline && host() && chance(0.05)) act(host(), { t: 'next', r: g.s.g.round, p: 'intro' });
         if (['reveal', 'boom'].includes(g.s.phase) && g.s.phase + g.s.g.round === key && host()) {
           if (chaos && !paused && chance(0.01)) paused = clock + 20e3; // doing a dare
           if (clock >= (plan.next ||= clock + 7e3) && clock > paused) act(host(), { t: 'next', r: g.s.g.round, p: g.s.phase });
