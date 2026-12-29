@@ -135,3 +135,32 @@ test('judge: reads replies, times out, rests after failures and survives a used-
   assert.equal(out.up, false);
   assert.equal(new Judge(undefined).up, false);
 });
+
+test('Ulta Hatke: the AI joins answers that mean the same, and the round never waits for long', async () => {
+  const { Game } = await load('../src/game.js');
+  const { parseGroups } = await load('../src/judge.js');
+  assert.deepEqual(parseGroups('{"same":[[1,2],[2,3],[9,1],"x"]}', 3), [[0, 1]]);
+  assert.equal(parseGroups('no idea', 3), null);
+  const round = () => {
+    const g = new Game(Game.fresh('TEST'));
+    const ids = [0, 1, 2].map((i) => { const { pid } = g.join({ token: 'token-000' + i, name: 'P' + i }); g.online.add(pid); return pid; });
+    g.act(ids[0], { t: 'set', set: { mode: 'ulta' } }); g.act(ids[0], { t: 'start' }); g.advance(Date.now());
+    g.ai = true;
+    ['torch', 'flashlight', 'soap'].forEach((text, i) => g.act(ids[i], { t: 'answer', r: 1, text }));
+    g.advance(Date.now());
+    assert.equal(g.s.phase, 'match');
+    return { g, ids, job: g.jobs[0] };
+  };
+  const points = (g, ids) => ids.map((id) => g.s.players[id].score);
+  let r = round();
+  r.g.verdict(r.job, [[r.job.texts.indexOf('torch'), r.job.texts.indexOf('flashlight')]]);
+  assert.equal(r.g.s.phase, 'reveal');
+  assert.deepEqual(points(r.g, r.ids), [50, 50, 0]);
+  assert.equal(r.g.verdict(r.job, [[0, 1, 2]]), undefined, 'a second reply changes nothing');
+  r = round();
+  r.g.verdict(r.job, null); // AI down
+  assert.deepEqual(points(r.g, r.ids), [0, 0, 0]);
+  r = round();
+  r.g.tick(r.g.s.deadline); // no reply at all
+  assert.equal(r.g.s.phase, 'reveal');
+});

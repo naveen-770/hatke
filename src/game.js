@@ -12,6 +12,7 @@ const RETRY = 8000; // time to try again after "not on our list"
 const MAX_USED = 1200;
 const SWAPS = 3; // times per game the host can change a question nobody likes
 const GET_READY = 6000; // long enough for the host to change a Sutli Bomb question
+const MATCH_WAIT = 4500; // the longest an Ulta Hatke result waits for the AI
 const CHECKS = { hatke: 4, team: 4, bomb: 3 }; // AI checks one player can use on one question
 
 const BANK = parseBank(BANK_TEXT);
@@ -73,6 +74,11 @@ export class Game {
   // v is null when the AI was slow or down: then everything works as if there were no AI.
   verdict(job, v, now = Date.now()) {
     const s = this.s, g = s.g;
+    if (job.match) { // Ulta Hatke: the AI says which answers mean the same thing
+      if (s.phase !== 'match' || g.matching !== job.id) return;
+      this.reveal(now, v);
+      return { changed: true };
+    }
     if (!g || !s.players[job.pid]) return;
     const listed = v?.ok && job.q.answers.find((a) => clean(a.name) === clean(v.name));
     if (listed) v = { ...v, name: listed.name, tier: listed.tier };
@@ -306,6 +312,7 @@ export class Game {
       case 'intro': return s.g.mode === 'bomb' ? this.nextCategory(now) : this.ask(now);
       case 'ask': return this.lock(now);
       case 'vote': return this.reveal(now);
+      case 'match': return this.reveal(now); // the AI did not reply: score by spelling
       case 'reveal': return s.g.round >= s.g.total ? this.over() : this.ask(now);
       case 'boom': return this.alive().length <= 1 ? this.over() : this.nextCategory(now);
       case 'pick': return this.showCategory(pick(s.g.options), now);
@@ -410,7 +417,16 @@ export class Game {
   lock(now) {
     const s = this.s;
     const g = s.g;
-    if (g.mode === 'ulta') return this.reveal(now);
+    if (g.mode === 'ulta') {
+      const said = this.said();
+      if (!this.ai || said.length < 2) return this.reveal(now);
+      g.matching = s.jobs = (s.jobs || 0) + 1;
+      g.shown = said.map((x) => x.text);
+      this.jobs.push({ id: g.matching, match: true, q: this.q, texts: g.shown });
+      s.phase = 'match';
+      s.deadline = now + MATCH_WAIT;
+      return;
+    }
     const ids = Object.keys(g.answers);
     // The AI said no and the player did not ask for a vote.
     for (const id of ids) if (g.answers[id].draft && g.answers[id].why) g.answers[id].no = true;
@@ -424,6 +440,12 @@ export class Game {
     s.deadline = now + 10000 + 3000 * unknown.length;
   }
 
+  // Ulta Hatke answers grouped by spelling, in the order the AI is shown them.
+  said() {
+    const s = this.s;
+    return cluster(Object.keys(s.g.answers).filter((id) => s.players[id]).map((pid) => ({ pid, text: s.g.answers[pid].text })));
+  }
+
   vote(pid, m) {
     const s = this.s;
     if (s.phase !== 'vote' || m.r !== s.g.round) return;
@@ -435,13 +457,23 @@ export class Game {
     return { changed: true };
   }
 
-  reveal(now) {
+  // same: from the AI, lists of the answers it was shown that mean one thing. It can only join groups, never split them.
+  reveal(now, same) {
     const s = this.s;
     const g = s.g;
     const ids = Object.keys(g.answers).filter((id) => s.players[id]);
     const rows = [];
     if (g.mode === 'ulta') {
-      const groups = cluster(ids.map((pid) => ({ pid, text: g.answers[pid].text })));
+      let groups = this.said();
+      if (same) {
+        for (const list of same) {
+          const found = [...new Set(list.map((i) => groups.find((gr) => gr.text === g.shown[i])).filter(Boolean))];
+          if (found.length < 2) continue;
+          found.sort((a, b) => b.pids.length - a.pids.length);
+          for (const gr of found.slice(1)) found[0].pids.push(...gr.pids);
+          groups = groups.filter((gr) => gr === found[0] || !found.includes(gr));
+        }
+      }
       const all = groups.length === 1 && ids.length >= 3;
       for (const gr of groups) for (const pid of gr.pids) {
         const pts = ids.length < 2 ? 0 : Math.round((100 * (gr.pids.length - 1)) / (ids.length - 1)) + (all ? 50 : 0);
