@@ -57,7 +57,7 @@ export class Room extends DurableObject {
   }
 
   async webSocketMessage(ws, raw) {
-    if (!this.game || typeof raw !== 'string' || raw.length > 1000 || !this.allowed(ws)) return;
+    if (!this.game || typeof raw !== 'string' || raw.length > 8000 || !this.allowed(ws)) return;
     let m;
     try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== 'object') return;

@@ -7,6 +7,8 @@ A party game for up to 15 phones, with an optional big screen. Four modes: Hatke
 - `npm run stress -- --url <address> --players 15 --mode bomb --flaky` simulates a party (modes: hatke, bomb, ulta, team)
 - `npm run deploy` puts it online on Cloudflare (free plan)
 
+Answers that are not in the bank can be retyped or sent to a friends' vote, where friends also say how rare they are. Each phone remembers what it has played, so new rooms avoid repeats.
+
 Questions live in `src/bank.txt` (four lines per question, most obvious answers first) and `src/ulta.txt` (one per line).
 Big screen: open `/tv/ROOMCODE`. Preview the New Year countdown: `/?midnight=1`.
 

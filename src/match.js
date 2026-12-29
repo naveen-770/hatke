@@ -74,11 +74,18 @@ export function parseBank(text) {
   return out;
 }
 
+// A short, stable key per question, so phones can remember what they have played.
+export function shortId(id) {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  return (h >>> 0).toString(36).padStart(7, '0').slice(-5);
+}
+
 export const startsWith = (name, letter) => clean(name)[0] === letter;
 
 // "Name a cricketer starting with K": every big category also yields harder letter rounds.
 export function letterRounds(bank) {
-  const skip = /every day|midnight|road|kitchen|wedding|memory|chakna|bar$/;
+  const skip = /every day|midnight|road|kitchen|wedding|memory|chakna|bar$|dialogue|proverb|excuse|superstition|bathroom|insult|capital/;
   const out = [];
   for (const base of bank) {
     if (skip.test(base.q)) continue;
@@ -112,7 +119,11 @@ export function matchAnswer(question, text) {
       if (d < bestD) { best = a; bestD = d; tie = false; } else if (d === bestD && a !== best) tie = true;
     }
   }
-  return tie ? null : best;
+  if (best || tie) return tie ? null : best;
+  // The start of a long name is enough when only one answer begins that way: "kabhi khushi", "bade bade deshon".
+  if (f.length < 9) return null;
+  const starts = question.answers.filter((a) => a.keys.some((k) => k.startsWith(f)));
+  return starts.length === 1 ? starts[0] : null;
 }
 
 const SAME = [

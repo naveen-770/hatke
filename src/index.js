@@ -19,7 +19,7 @@ export default {
     if (m) {
       if (req.headers.get('Upgrade') !== 'websocket') return new Response('Expected a WebSocket', { status: 426 });
       const origin = req.headers.get('Origin');
-      if (origin && new URL(origin).host !== url.host) return new Response('Forbidden', { status: 403 });
+      if (origin && origin !== url.origin && origin.replace(/^https?:\/\//, '') !== url.host) return new Response('Forbidden', { status: 403 });
       return env.ROOM.get(env.ROOM.idFromName(m[1])).fetch(req);
     }
     if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws/')) return new Response('Not found', { status: 404 });

@@ -30,6 +30,16 @@ if (!token) { token = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b)
 let myName = store.get('hatke-name' + slot) || '';
 let myAv = Number(store.get('hatke-av' + slot) ?? Math.floor(Math.random() * 12)) || 0;
 
+// Questions this phone has already played, sent to each room so they do not come back.
+const SEEN = 1000;
+let seen = store.get('hatke-seen' + slot) || '';
+if (!/^([0-9a-z]{5})*$/.test(seen)) seen = '';
+function saw(k) {
+  if (!k || tv || seen.endsWith(k)) return;
+  seen = [...(seen.match(/.{5}/g) || []).filter((x) => x !== k), k].slice(-SEEN).join('');
+  store.set('hatke-seen' + slot, seen);
+}
+
 let ws, S = null, prev = null, joined = false, dead = null, tries = 0, lastPong = 0, offset = 0, bestRtt = 1e9, dbl = false, throwing = false, sending = 0;
 
 // ---------- sound ----------
@@ -70,7 +80,7 @@ function connect() {
   const slow = setTimeout(() => sock.readyState === 0 && sock.close(), 7000);
   sock.onopen = () => {
     clearTimeout(slow); lastPong = Date.now();
-    sock.send(JSON.stringify(tv ? { t: 'join', tv: true } : { t: 'join', token, name: myName, av: myAv }));
+    sock.send(JSON.stringify(tv ? { t: 'join', tv: true } : { t: 'join', token, name: myName, av: myAv, seen }));
     bestRtt = 1e9;
     for (let i = 0; i < 4; i++) setTimeout(() => sock.readyState === 1 && sock.send(JSON.stringify({ t: 'sync', c: Date.now() })), i * 250);
   };
@@ -83,7 +93,7 @@ function connect() {
     else if (m.t === 'state') { tries = 0; $('net').hidden = true; if (bestRtt === 1e9) offset = m.s.now - Date.now(); apply(m.s); }
     else if (m.t === 'toast') { toast(m.msg); if (m.bad) { sending = 0; tone(180, 0.16, 'sawtooth', 0.06, 120); buzz(60); say.select(); } }
     else if (m.t === 'emo') floatEmo(m);
-    else if (m.t === 'fatal') { dead = m; S = null; render(); }
+    else if (m.t === 'fatal') { dead = m; S = null; $('menu').close(); render(); }
   };
   sock.onclose = () => {
     clearTimeout(slow);
@@ -111,8 +121,9 @@ function apply(s) {
   prev = S; S = s;
   const fresh = !prev || prev.phase !== s.phase || prev.round !== s.round;
   const me = s.me;
+  if (me) saw(s.q?.k);
   if (fresh) {
-    throwing = false; dbl = false; sending = 0;
+    throwing = false; dbl = !!s.mine?.dbl; sending = 0;
     if (['ask', 'get', 'lobby', 'reveal', 'boom', 'over'].includes(s.phase)) say.value = '';
     if (s.phase === 'ask') tone(520, 0.12, 'triangle', 0.12, 780);
     if (s.phase === 'reveal') { const r = s.result.rows.find((x) => x.pid === me); if (r?.pts > 0) { tone(660, 0.12, 'triangle', 0.12); tone(990, 0.22, 'triangle', 0.12, 990, 0.12); } else if (r) tone(300, 0.4, 'triangle', 0.12, 120); if (r && r.tier === 3 && r.pts > 0 || s.result.all) burst(); }
@@ -120,9 +131,11 @@ function apply(s) {
     if (s.phase === 'over') { burst(); setTimeout(burst, 600); }
     main.scrollTop = 0;
   }
+  if (s.phase === 'ask' && s.mine?.draft && (fresh || s.mine.text !== prev?.mine?.text)) { sending = 0; tone(180, 0.16, 'sawtooth', 0.06, 120); buzz(60); say.focus({ preventScroll: true }); say.select(); }
   if (s.phase === 'bomb') {
     if (prev?.phase === 'bomb' && prev.holder === me && s.holder !== me) { say.value = ''; throwing = false; sending = 0; }
     if (s.holder === me && (prev?.holder !== me || prev?.phase !== 'bomb')) { buzz([80, 40, 80]); tone(880, 0.1); tone(1320, 0.14, 'square', 0.08, 1320, 0.1); say.focus({ preventScroll: true }); }
+    if (s.warn && s.warn !== prev?.warn) { sending = 0; tone(180, 0.16, 'sawtooth', 0.06, 120); buzz(60); say.select(); }
     if (prev?.phase !== 'bomb') ticking();
   }
   render();
@@ -177,24 +190,25 @@ const screens = {
     const m = S.mine;
     const done = S.players.filter((p) => p.done).length;
     return `<div class="stackv">${question(S.q, last ? 'Final question: triple points' : `Question ${S.round} of ${S.total}`)}
-      ${m ? `<div class="said">${m.unknown ? `<p>Not on our list. Change it, or let your friends vote:</p><b>${esc(m.text)}</b>` : `<p>Locked in${m.dbl ? ' with 2x' : ''}</p><b>${esc(m.name || m.text)}</b>`}</div>` : ''}
+      ${m?.draft ? `<div class="said try"><p>Not on our list. Check it, or type another:</p><b>${esc(m.text)}</b><div class="row"><button data-a="retry">Try again</button><button data-a="keep">${S.players.filter((p) => p.on).length > 1 ? 'Ask friends to vote' : 'Skip this one'}</button></div></div>`
+    : m ? `<div class="said"><p>${m.unknown ? 'Your friends will vote on this' : `Locked in${m.dbl ? ' with 2x' : ''}`}</p><b>${esc(m.name || m.text)}</b></div>` : ''}
       ${S.mates?.length ? `<div class="note"><b>Your team said</b><br>${S.mates.map((x) => `${esc(P(x.id).name)}: ${esc(x.text)}`).join('<br>')}</div>` : ''}
       <p class="dim" style="text-align:center">${done} of ${S.players.filter((p) => p.on || p.done).length} answered</p>
       <div class="ppl" style="justify-content:center">${S.players.map((p) => chip(p, p.done ? 'done' : '')).join('')}</div></div>`;
   },
   vote() {
-    return `<div class="stackv">${question(S.q, 'Does it count? You decide.')}<ul class="rows one">${S.pending.map((x, i) => `<li class="r" style="--i:${i}"><span class="av">${AV[P(x.pid).av]}</span><div><b>${esc(x.text)}</b><span>${nm(x.pid)}, ${x.n} voted</span></div>${!S.me || x.pid === S.me ? '' : `<button data-a="vote" data-id="${x.pid}" data-y="1" aria-pressed="${x.my === 1}">Haan</button><button data-a="vote" data-id="${x.pid}" data-y="0" aria-pressed="${x.my === 0}">Nahi</button>`}</li>`).join('')}</ul>${nextBtn()}</div>`;
+    return `<div class="stackv">${question(S.q, 'Is it right? And how rare?')}<ul class="rows one ballot">${S.pending.map((x, i) => `<li class="r" style="--i:${i}"><span class="av">${AV[P(x.pid).av]}</span><div><b>${esc(x.text)}</b><span>${nm(x.pid)}, ${x.n} voted</span></div>${!S.me || x.pid === S.me ? '' : `<div class="rate" role="group" aria-label="Vote on ${esc(x.text)}">${[['Nahi', 0], ['Theek hai', 40], ['Hatke', 70], ['Ekdum!', 100]].map(([l, n], d) => `<button data-a="vote" data-id="${x.pid}" data-d="${d}" aria-pressed="${x.my === d}">${l}<small>${n * S.mult}</small></button>`).join('')}</div>`}</li>`).join('')}</ul>${nextBtn()}</div>`;
   },
   reveal() {
     const R = S.result;
     const rows = R.rows.map((r, i) => {
       const why = S.mode === 'ulta' ? (r.n > 1 ? `${r.n} said this` : 'Akele hi socha')
-        : r.clash ? `Same as ${r.clash.map(nm).join(', ')}` : r.no ? 'Not accepted' : r.voted ? 'Friends said haan' : TIER[r.tier];
+        : r.clash ? `Same as ${r.clash.map(nm).join(', ')}` : r.no ? 'Not accepted' : r.voted ? `Friends said ${TIER[r.tier].toLowerCase()}` : TIER[r.tier];
       const x = r.dbl ? (r.won ? ', 2x worked' : ', 2x failed') : r.spare ? ', not counted' : '';
       return `<li class="r ${r.pts <= 0 ? 'zero' : r.tier === 3 || (S.mode === 'ulta' && r.pts >= 100) ? 'deep' : ''} ${S.mode === 'team' ? 't' + P(r.pid).team : ''}" style="--i:${i}"><span class="av">${AV[P(r.pid).av]}</span><div><b>${esc(r.text)}</b><span>${nm(r.pid)}: ${why}${x}</span></div><span class="pts">${r.pts > 0 ? '+' : ''}${r.pts}</span></li>`;
     }).join('');
     return `<div class="stackv">${question(S.q)}${R.all ? '<h2 class="big" style="text-align:center">Ek dimaag!</h2>' : ''}
-      ${S.mode === 'team' ? teams(R) : ''}<ul class="rows">${rows || '<li class="r zero"><div><b>Nobody answered</b></div></li>'}</ul>
+      ${S.mode === 'team' ? teams(R) : ''}${S.mode === 'ulta' || !R.rows.length ? '' : well(R.rows)}<ul class="rows">${rows || '<li class="r zero"><div><b>Nobody answered</b></div></li>'}</ul>
       ${pen(R.penalty)}${R.missed?.length ? `<div class="note"><b>Hatke answers you missed</b><br>${R.missed.map(esc).join(', ')}</div>` : ''}${emoRow()}${nextBtn()}</div>`;
   },
   pick() {
@@ -208,10 +222,12 @@ const screens = {
     const mine = S.holder === S.me, l = S.last, meP = P(S.me), ghost = S.me && !meP.lives;
     let line = 'Go!';
     if (l) line = l.card ? `${nm(l.pid)} used ${CARD[l.card][0]}` : l.busted ? `Jhooth! "${esc(l.name)}" came back` : `${nm(l.pid)} said ${esc(l.name)}${l.life ? ' and won a life' : ''}${l.known ? '' : ' (not on our list)'}`;
+    if (mine && S.warn) line = 'Not on our list! Try another, or:';
     const acts = [];
     if (l && !l.known && l.pid !== S.me && S.me) acts.push(`<button class="jh" data-a="jhooth" ${l.mine ? 'disabled' : ''}>Jhooth! ${l.no}/${l.need}</button>`);
     if (mine && S.card && !throwing) acts.push(`<button data-a="card">${CARD[S.card][0]}: ${CARD[S.card][1]}</button>`);
     if (mine && throwing) S.players.filter((p) => p.lives && p.on && p.id !== S.me).forEach((p) => acts.push(`<button data-a="throw" data-id="${p.id}">${AV[p.av]} ${esc(p.name)}</button>`));
+    if (mine && S.warn) acts.unshift(`<button class="jh" data-a="sure">Send "${esc(S.warn)}" anyway</button>`);
     if (ghost) acts.push(`<button data-a="phoonk" ${S.puffed ? 'disabled' : ''}>Phoonk: shorten the fuse</button>`);
     return `<div class="arena h${S.heat}">${question(S.q)}${BOMB}<p class="who">${mine ? 'Tera number!' : `${nm(S.holder)} has it`}</p><p><strong>${line}</strong></p>${acts.length ? `<div class="act">${acts.join('')}</div>` : ''}${ring()}</div>`;
   },
@@ -224,12 +240,18 @@ const screens = {
     const ps = [...S.players].sort((a, b) => (S.mode === 'bomb' ? (b.id === S.winner) - (a.id === S.winner) : 0) || b.score - a.score);
     let head;
     if (S.mode === 'team') { const [a, b] = S.teamScore; head = a === b ? 'Barabari!' : a > b ? 'Blue team wins!' : 'Yellow team wins!'; }
-    else { const top = S.mode === 'bomb' ? ps.slice(0, 1) : ps.filter((p) => p.score === ps[0].score); head = top.length > 1 ? 'It is a tie!' : top[0].id === S.me ? 'You win!' : `${esc(top[0].name)} wins!`; }
+    else { if (!ps.length) return '<div class="center"><h2 class="big">Sab chale gaye!</h2><p>Everyone has left the room.</p></div>'; const top = S.mode === 'bomb' ? ps.slice(0, 1) : ps.filter((p) => p.score === ps[0].score); head = top.length > 1 ? 'It is a tie!' : top[0].id === S.me ? 'You win!' : `${esc(top[0].name)} wins!`; }
     return `<div class="stackv"><h2 class="big" style="text-align:center;color:var(--yel)">${head}</h2>${S.mode === 'team' ? teams() : ''}
       <ul class="rows one">${ps.map((p, i) => `<li class="r ${i ? '' : 'deep'}" style="--i:${i}"><span class="av">${AV[p.av]}</span><div><b>${esc(p.name)}</b></div><span class="pts">${p.score}</span></li>`).join('')}</ul>${emoRow()}
       ${S.canHost ? `<div class="foot stackv"><button class="btn" data-a="start">Play again</button><button class="btn alt" data-a="lobby">Change the game</button></div>` : S.me ? '<p class="dim" style="text-align:center">Waiting for the host to start another</p>' : ''}</div>`;
   },
 };
+// The well: everyone jumps in, and the rarer the answer, the deeper they sink.
+const DEPTH = tv ? [24, 41, 59, 78] : [22, 42, 64, 87];
+const well = (rows) => `<div class="well" style="--n:${rows.length}"><div class="${rows.length > 6 ? 'many' : ''}">${TIER.map((t, i) => `<span class="mark ${i < 2 ? 'rt' : ''}" style="top:${DEPTH[i]}%">${t}</span>`).join('')}${rows.map((r, i) => {
+  const ok = !r.clash && !r.no && r.tier != null, d = ok ? DEPTH[r.tier] : 9;
+  return `<span class="dv ${ok ? '' : 'flop'} ${S.mode === 'team' ? 't' + P(r.pid).team : ''} ${r.pid === S.me ? 'me' : ''}" style="left:${((i + 0.5) / rows.length) * 100}%;top:${d}%;--t:${(0.5 + d / 40).toFixed(2)}s"><i>${AV[P(r.pid).av]}</i><small>${nm(r.pid)}</small>${tv ? `<em>${esc(r.text)}</em>` : ''}</span>`;
+}).join('')}</div></div>`;
 const pen = (p) => (p ? `<div class="note"><b>${nm(p.pid)}:</b> ${esc(p.text)}</div>` : '');
 const teams = (R) => `<div class="versus">${[0, 1].map((t) => `<div>${t ? 'Yellow' : 'Blue'} team<b>${S.teamScore[t]}</b>${R ? `+${R.gain[t]} this round` : ''}</div>`).join('')}</div>`;
 const nextBtn = () => (S.canHost ? `<div class="row">${S.phase === 'reveal' ? `<button class="btn alt" data-a="pause">${S.deadline ? 'Pause' : 'Resume'}</button>` : ''}<button class="btn alt" data-a="next">${S.phase === 'vote' ? 'Finish voting' : S.round >= S.total ? 'Final scores' : 'Next question'}</button></div>` : '');
@@ -243,7 +265,7 @@ function render() {
   if (html !== lastHtml) {
     // Replay the entrance animation only when a new screen arrives, not on every small update.
     main.innerHTML = html;
-    if (prev && S && prev.phase === S.phase && prev.round === S.round) main.querySelectorAll('.r').forEach((r) => { r.style.animation = 'none'; });
+    if (prev && S && prev.phase === S.phase && prev.round === S.round) main.querySelectorAll('.r,.dv').forEach((r) => { r.style.animation = 'none'; });
     lastHtml = html;
   }
   const me = S?.me && P(S.me);
@@ -251,10 +273,10 @@ function render() {
   if (S) { $('menuBtn').textContent = S.code; $('mine').textContent = me && S.phase !== 'lobby' && S.mode !== 'bomb' ? `${me.score} pts` : ''; }
   const bomb = S?.phase === 'bomb';
   document.body.classList.toggle('hot', !!(bomb && S.me && S.holder === S.me));
-  const show = !!me && ((S.phase === 'ask' && (!S.mine || S.mine.unknown)) || (['bomb', 'get'].includes(S.phase) && me.lives > 0));
+  const show = !!me && ((S.phase === 'ask' && (!S.mine || S.mine.draft)) || (['bomb', 'get'].includes(S.phase) && me.lives > 0));
   composer.hidden = !show;
   $('dbl').hidden = !(show && S.phase === 'ask' && S.canDouble);
-  $('dbl').setAttribute('aria-pressed', dbl || !!S?.mine?.dbl);
+  $('dbl').setAttribute('aria-pressed', dbl);
   say.placeholder = bomb ? (S.holder === S.me ? 'Jaldi!' : 'Keep one ready') : S?.phase === 'get' ? 'Think of one' : 'Type your answer';
   if (!show && document.activeElement === say) say.blur();
   clock();
@@ -348,7 +370,9 @@ const actions = {
   kick(b) { if (confirm(`Remove ${P(b.dataset.id).name}?`)) tx({ t: 'kick', id: b.dataset.id }); },
   start() { tx({ t: 'start' }); }, lobby() { $('menu').close(); tx({ t: 'lobby' }); },
   next() { tx({ t: 'next', r: S.round }); }, pause() { tx({ t: 'pause' }); },
-  vote(b) { tx({ t: 'vote', r: S.round, id: b.dataset.id, yes: b.dataset.y === '1' }); },
+  vote(b) { tx({ t: 'vote', r: S.round, id: b.dataset.id, d: +b.dataset.d }); },
+  retry() { say.focus(); say.select(); }, keep() { tx({ t: 'keep', r: S.round, dbl }); },
+  sure() { if (S.warn) tx({ t: 'answer', r: S.round, text: S.warn, sure: true }); },
   cat(b) { tx({ t: 'cat', i: +b.dataset.i }); },
   emo(b) { tx({ t: 'emo', e: +b.dataset.i }); },
   dbl() { dbl = !dbl; if (dbl) toast('2x: right if yours is the rarest, minus 50 if not.'); $('dbl').setAttribute('aria-pressed', dbl); },
@@ -359,6 +383,7 @@ const actions = {
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) actions[b.dataset.a]?.(b); });
 // Keeps the phone keyboard open while tapping Send, 2x or a card.
 composer.addEventListener('pointerdown', (e) => { if (e.target !== say) e.preventDefault(); });
+main.addEventListener('mousedown', (e) => { if (document.activeElement === say && e.target.closest('[data-a]')) e.preventDefault(); });
 composer.addEventListener('submit', (e) => {
   e.preventDefault();
   const text = say.value.trim();

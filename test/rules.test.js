@@ -1,0 +1,79 @@
+// Exact rules: retry, rarity votes, the bomb warning and remembering played questions.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { build } from 'esbuild';
+import { fileURLToPath } from 'node:url';
+
+const out = await build({ entryPoints: [fileURLToPath(new URL('../src/game.js', import.meta.url))], bundle: true, write: false, format: 'esm', loader: { '.txt': 'text' } });
+const { Game } = await import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'));
+const party = (mode, n = 3, seen = '') => {
+  const g = new Game(Game.fresh('TEST'));
+  const ids = Array.from({ length: n }, (_, i) => { const { pid } = g.join({ token: 'token-000' + i, name: 'P' + i, av: 0, seen }); g.online.add(pid); return pid; });
+  g.act(ids[0], { t: 'set', set: { mode, rounds: 5, secs: 15 } });
+  g.act(ids[0], { t: 'start' });
+  g.advance(Date.now());
+  return { g, ids };
+};
+const junk = (g) => (g.q.letter || '') + 'zxqzxqzxq';
+const say = (g, id, text, more) => g.act(id, { t: 'answer', r: g.s.g.round, text, ...more });
+
+test('an unknown answer can be changed, and does not end the round', () => {
+  const { g, ids } = party('hatke');
+  const real = g.q.answers.slice(0, 3).map((a) => a.name);
+  say(g, ids[0], real[0]); say(g, ids[1], real[1]);
+  g.s.deadline = Date.now() + 1000;
+  say(g, ids[2], junk(g));
+  g.settle();
+  assert.ok(g.view(ids[2]).mine.draft);
+  assert.ok(g.s.deadline - Date.now() > 7000, 'gets time to retype');
+  assert.ok(g.s.deadline <= g.s.g.latest);
+  say(g, ids[2], real[2]);
+  assert.equal(g.view(ids[2]).mine.name, real[2]);
+  assert.ok(say(g, ids[2], real[0]).bad, 'a listed answer is locked');
+  g.settle();
+  assert.ok(g.s.deadline - Date.now() < 1000, 'round ends once everyone is done');
+});
+test('friends decide if it counts and how rare it is', () => {
+  for (const [votes, pts] of [[[3, 3], 100], [[1, 3], 40], [[2, 0], 70], [[0, 0], 0], [[], 0]]) {
+    const { g, ids } = party('hatke');
+    say(g, ids[0], junk(g)); g.act(ids[0], { t: 'keep', r: 1 });
+    assert.ok(say(g, ids[0], 'another').bad, 'kept answers are locked');
+    g.advance(Date.now());
+    assert.equal(g.s.phase, 'vote');
+    votes.forEach((d, i) => g.act(ids[i + 1], { t: 'vote', r: 1, id: ids[0], d }));
+    assert.equal(g.act(ids[0], { t: 'vote', r: 1, id: ids[0], d: 3 }), undefined, 'no voting for yourself');
+    assert.equal(g.act(ids[1], { t: 'vote', r: 1, id: ids[0], d: 9 }), undefined);
+    g.advance(Date.now());
+    assert.equal(g.s.g.result.rows[0].pts, pts, `votes ${votes}`);
+  }
+});
+test('time running out sends a draft to the vote', () => {
+  const { g, ids } = party('team');
+  say(g, ids[0], junk(g));
+  g.advance(Date.now());
+  assert.equal(g.s.phase, 'vote');
+});
+test('the bomb warns once before taking an unknown answer', () => {
+  const { g } = party('bomb');
+  g.advance(Date.now());
+  assert.equal(g.s.phase, 'bomb');
+  const h = g.s.g.holder;
+  say(g, h, junk(g));
+  assert.equal(g.s.g.holder, h);
+  assert.equal(g.view(h).warn, junk(g));
+  assert.ok(g.ids().filter((id) => id !== h).every((id) => g.view(id).warn === null), 'others do not see it');
+  say(g, h, junk(g), { sure: true });
+  assert.notEqual(g.s.g.holder, h);
+});
+test('a new room avoids questions the phones have already played', () => {
+  const used = new Set(); let seen = '';
+  for (let game = 0; game < 13; game++) {
+    const { g } = party('ulta', 3, seen);
+    for (let r = 0; r < 5; r++) {
+      const { k } = g.view(null).q;
+      assert.ok(!used.has(k), `repeat after ${used.size}`);
+      used.add(k); seen += k; g.lock(Date.now()); g.advance(Date.now());
+    }
+  }
+  const { g } = party('hatke', 2, 'BAD!'); assert.equal(g.s.used.length, 1);
+});

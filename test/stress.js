@@ -57,10 +57,10 @@ class Bot {
     const r = s.round, key = this.key, same = () => this.key === key && !stop;
     if (s.phase === 'ask') {
       await wait(300 + Math.random() * 3000);
-      for (let k = 0; k < 3 && same() && !this.s.mine; k++) { this.tx({ t: 'answer', r, text: this.word(s), dbl: Math.random() < 0.2 }); await wait(500); }
+      for (let k = 0; k < 4 && same() && (!this.s.mine || this.s.mine.draft); k++) { if (this.s.mine?.draft && Math.random() < 0.6) { this.tx({ t: 'keep', r }); await wait(500); continue; } this.tx({ t: 'answer', r, text: this.word(s), dbl: Math.random() < 0.2 }); await wait(500); }
     } else if (s.phase === 'vote') {
       await wait(300 + Math.random() * 900);
-      if (same()) for (const x of s.pending) if (x.pid !== s.me) this.tx({ t: 'vote', r, id: x.pid, yes: Math.random() < 0.5 });
+      if (same()) for (const x of s.pending) if (x.pid !== s.me) this.tx({ t: 'vote', r, id: x.pid, d: Math.floor(Math.random() * 4) });
     } else if (s.phase === 'reveal' && s.canHost) { await wait(700); if (same()) this.tx({ t: 'next', r }); }
     else if (s.phase === 'pick' && s.picker === s.me) { await wait(300); this.tx({ t: 'cat', i: 0 }); }
     else if (s.phase === 'bomb') {
@@ -68,7 +68,7 @@ class Bot {
       if (s.holder !== s.me) { if (!s.players.find((p) => p.id === s.me)?.lives && Math.random() < 0.05) this.tx({ t: 'phoonk' }); return; }
       await wait(250 + Math.random() * 900);
       if (same() && s.card && Math.random() < 0.3) { const t = s.players.find((p) => p.lives && p.on && p.id !== s.me); this.tx({ t: 'card', id: t?.id }); await wait(300); }
-      for (let k = 0; k < 40 && same() && this.s.holder === s.me; k++) { this.tx({ t: 'answer', r, text: this.word(s) }); await wait(350); }
+      for (let k = 0; k < 40 && same() && this.s.holder === s.me; k++) { this.tx({ t: 'answer', r, text: this.s.warn && Math.random() < 0.5 ? this.s.warn : this.word(s) }); await wait(350); }
     } else if (s.phase === 'over' && s.canHost) { await wait(600); if (same()) this.tx({ t: 'start' }); }
   }
 }

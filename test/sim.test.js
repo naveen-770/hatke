@@ -28,8 +28,9 @@ function play(mode, n, chaos) {
     if (chaos && Math.random() < 0.003) add(Math.floor(Math.random() * 1e6));
     const word = () => (Math.random() < 0.15 ? 'zz' + Math.random().toString(36).slice(2, 7) : g.q.answers.length ? pick(g.q.answers).name : pick(['chai', 'goa', '7']));
     if (g.online.has(id) && s.players[id]) {
-      if (s.phase === 'ask' && !s.g.answers[id] && Math.random() < 0.4) g.act(id, { t: 'answer', r: s.g.round, text: word(), dbl: Math.random() < 0.3 });
-      else if (s.phase === 'vote') g.act(id, { t: 'vote', r: s.g.round, id: pick(s.g.pending).pid, yes: Math.random() < 0.5 });
+      if (s.phase === 'ask' && s.g.answers[id]?.draft && Math.random() < 0.3) g.act(id, { t: 'keep', r: s.g.round, dbl: Math.random() < 0.3 });
+      else if (s.phase === 'ask' && (!s.g.answers[id] || s.g.answers[id].draft) && Math.random() < 0.4) g.act(id, { t: 'answer', r: s.g.round, text: word(), dbl: Math.random() < 0.3 });
+      else if (s.phase === 'vote') g.act(id, { t: 'vote', r: s.g.round, id: pick(s.g.pending).pid, d: Math.floor(Math.random() * 4) });
       else if (s.phase === 'bomb') {
         const h = s.g.holder;
         if (g.online.has(h) && Math.random() < 0.3) g.act(h, Math.random() < 0.15 ? { t: 'card', id } : { t: 'answer', r: s.g.round, text: word() });

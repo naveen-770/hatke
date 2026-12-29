@@ -1,17 +1,22 @@
 import BANK_TEXT from './bank.txt';
 import ULTA_TEXT from './ulta.txt';
-import { parseBank, letterRounds, matchAnswer, sameAnswer, cluster, startsWith, fold, clean, POINTS } from './match.js';
+import { parseBank, letterRounds, matchAnswer, sameAnswer, cluster, startsWith, shortId, clean, POINTS } from './match.js';
 
 export const MAX_PLAYERS = 15;
 export const PACKS = ['bolly', 'cricket', 'khana', 'jagah', 'itihas', 'ghar', 'world'];
 const MODES = ['hatke', 'bomb', 'ulta', 'team'];
 const CARDS = ['reverse', 'skip', 'throw'];
 const GRACE = 600;
+const MAX_TEXT = 80;
+const RETRY = 8000; // time to try again after "not on our list"
+const MAX_USED = 1200;
 
 const BANK = parseBank(BANK_TEXT);
 const LETTER = letterRounds(BANK);
 const ULTA = ULTA_TEXT.split(/\r?\n/).filter(Boolean).map((q) => ({ id: 'u:' + q, q, pack: 'ulta', answers: [] }));
-const BY_ID = new Map([...BANK, ...LETTER, ...ULTA].map((q) => [q.id, q]));
+const ALL = [...BANK, ...LETTER, ...ULTA];
+for (const q of ALL) { q.k = shortId(q.id); q.topic = shortId(q.q); }
+const BY_ID = new Map(ALL.map((q) => [q.id, q]));
 
 const DARES = [
   'Do your best Shah Rukh pose until the next round.', 'Speak only in film dialogues for one round.', 'Let the group pick your next WhatsApp status.',
@@ -60,7 +65,16 @@ export class Game {
       p.name = this.uniqueName(name, p.id);
       p.av = av;
     }
+    this.remember(m.seen);
     return { pid: p.id };
+  }
+
+  // Each phone sends the questions it has already played, so even a new room avoids them.
+  remember(seen) {
+    if (typeof seen !== 'string' || !/^([0-9a-z]{5})*$/.test(seen)) return;
+    const have = new Set(this.s.used);
+    const older = (seen.match(/.{5}/g) || []).filter((k) => !have.has(k) && have.add(k));
+    this.s.used = [...older, ...this.s.used].slice(-MAX_USED);
   }
 
   uniqueName(name, self) {
@@ -114,6 +128,7 @@ export class Game {
       case 'next': if (!host || !['reveal', 'vote'].includes(s.phase) || m.r !== s.g.round) return; this.advance(now); return ok;
       case 'pause': if (!host || s.phase !== 'reveal') return; s.deadline = s.deadline ? null : now + 8000; return ok;
       case 'answer': return s.g?.mode === 'bomb' ? this.bombAnswer(pid, m, now) : this.answer(pid, m, now);
+      case 'keep': return this.keep(pid, m, now);
       case 'vote': return this.vote(pid, m);
       case 'jhooth': return this.jhooth(pid, now);
       case 'card': return this.card(pid, m, now);
@@ -148,16 +163,20 @@ export class Game {
       if (freshBase.length) pool = freshBase;
       if (!pool.length) pool = BANK.filter(inPack);
     }
-    const seen = new Set(s.used);
-    let left = pool.filter((q) => !seen.has(q.id));
-    if (!left.length) {
-      const ids = new Set(pool.map((q) => q.id));
-      s.used = s.used.filter((id) => !ids.has(id));
-      left = pool;
-    }
-    return pick(left);
+    const at = new Map(s.used.map((k, i) => [k, i]));
+    let left = pool.filter((q) => !at.has(q.k));
+    // Everything played already: bring back the ones from longest ago.
+    if (!left.length) left = pool.slice().sort((a, b) => at.get(a.k) - at.get(b.k)).slice(0, Math.max(1, Math.ceil(pool.length / 3)));
+    const recent = new Set(s.recent);
+    const newTopic = left.filter((q) => !recent.has(q.topic));
+    return pick(newTopic.length ? newTopic : left);
   }
-  useQuestion(q) { this.s.used.push(q.id); if (this.s.used.length > 450) this.s.used.shift(); this.s.g.asked.push(q.q); }
+  useQuestion(q) {
+    const s = this.s;
+    s.used = [...s.used.filter((k) => k !== q.k), q.k].slice(-MAX_USED);
+    s.recent = [...(s.recent || []).filter((k) => k !== q.topic), q.topic].slice(-40);
+    s.g.asked.push(q.q);
+  }
   get q() { return BY_ID.get(this.s.g.qid); }
 
   // ---------- starting ----------
@@ -227,7 +246,7 @@ export class Game {
     const now = Date.now();
     if (s.phase === 'ask') {
       const here = this.here();
-      if (here.length && here.every((id) => s.g.answers[id])) s.deadline = Math.min(s.deadline, now + 900 - GRACE);
+      if (here.length && here.every((id) => s.g.answers[id] && !s.g.answers[id].draft)) s.deadline = Math.min(s.deadline, now + 900 - GRACE);
     } else if (s.phase === 'vote') {
       const here = this.here();
       if (here.length && here.every((id) => s.g.pending.every((x) => x.pid === id || x.v[id] !== undefined))) s.deadline = Math.min(s.deadline, now + 300);
@@ -246,6 +265,7 @@ export class Game {
     s.g.result = null;
     s.phase = 'ask';
     s.deadline = now + s.set.secs * 1000;
+    s.g.latest = s.deadline + 10000;
   }
 
   lookup(q, t) {
@@ -260,23 +280,35 @@ export class Game {
     const s = this.s;
     const g = s.g;
     if (s.phase !== 'ask' || m.r !== g.round || now > s.deadline + GRACE) return { toast: 'Time up!', bad: true };
-    const t = text(m.text, 50);
+    const t = text(m.text, MAX_TEXT);
     if (!t || (g.mode !== 'ulta' && clean(t).length < 2)) return { toast: 'Type an answer first.', bad: true };
     const old = g.answers[pid];
-    if (old && !(old.unknown && g.mode !== 'ulta')) return { toast: 'Your answer is locked.', bad: true };
+    if (old && !old.draft) return { toast: 'Your answer is locked.', bad: true };
     const ans = { text: t };
     if (g.mode !== 'ulta') {
       const r = this.lookup(this.q, t);
       if (r.wrongLetter) return { toast: `It has to start with ${this.q.letter.toUpperCase()}.`, bad: true };
-      if (r.a) { ans.name = r.a.name; ans.tier = r.a.tier; } else ans.unknown = true;
+      if (r.a) { ans.name = r.a.name; ans.tier = r.a.tier; } else { ans.unknown = true; ans.draft = true; }
       if (g.mode === 'team') {
         const team = s.players[pid].team;
         const mate = this.ids().find((id) => id !== pid && s.players[id].team === team && g.answers[id] && this.clash(g.answers[id], ans));
         if (mate) return { toast: `${s.players[mate].name} already said that. Try another.`, bad: true };
       }
-      if (g.mode === 'hatke' && (m.dbl || old?.dbl) && g.round < g.total && !g.doubled[pid]) ans.dbl = true;
+      if (g.mode === 'hatke' && m.dbl && g.round < g.total && !g.doubled[pid]) ans.dbl = true;
     }
     g.answers[pid] = ans;
+    // Not on the list: leave time to type another one, but never hold everyone up for more than 10 extra seconds.
+    if (ans.draft) s.deadline = Math.max(s.deadline, Math.min(g.latest, now + RETRY));
+    return { changed: true };
+  }
+
+  // "Ask friends to vote": the player stands by an answer that is not on the list.
+  keep(pid, m, now) {
+    const s = this.s;
+    const a = s.phase === 'ask' && m.r === s.g.round && now <= s.deadline + GRACE && s.g.answers[pid];
+    if (!a || !a.draft) return;
+    delete a.draft;
+    a.dbl = !!m.dbl && s.g.mode === 'hatke' && s.g.round < s.g.total && !s.g.doubled[pid];
     return { changed: true };
   }
 
@@ -294,7 +326,7 @@ export class Game {
     }
     g.pending = unknown.map((pid) => ({ pid, text: g.answers[pid].text, v: {} }));
     s.phase = 'vote';
-    s.deadline = now + 9000 + 2500 * unknown.length;
+    s.deadline = now + 10000 + 3000 * unknown.length;
   }
 
   vote(pid, m) {
@@ -302,7 +334,9 @@ export class Game {
     if (s.phase !== 'vote' || m.r !== s.g.round) return;
     const x = s.g.pending.find((p) => p.pid === m.id);
     if (!x || x.pid === pid) return;
-    x.v[pid] = m.yes ? 1 : 0;
+    // 0 = nahi, 1 to 3 = haan, and how rare it is.
+    if (![0, 1, 2, 3].includes(m.d)) return;
+    x.v[pid] = m.d;
     return { changed: true };
   }
 
@@ -322,10 +356,10 @@ export class Game {
     } else {
       if (s.phase === 'vote') for (const x of g.pending) {
         const v = Object.values(x.v);
-        const yes = v.filter(Boolean).length;
+        const yes = v.filter(Boolean).sort((p, q) => p - q);
         const a = g.answers[x.pid];
         if (!a) continue;
-        if (yes > 0 && yes * 2 >= v.length) { a.name = null; a.tier = 2; a.voted = true; } else a.no = true;
+        if (yes.length && yes.length * 2 >= v.length) { a.name = null; a.tier = yes[Math.floor((yes.length - 1) / 2)]; a.voted = true; } else a.no = true;
       }
       const mult = g.round === g.total ? 3 : 1;
       for (const pid of ids) {
@@ -415,7 +449,7 @@ export class Game {
     s.g.qid = id;
     s.g.round++;
     this.useQuestion(this.q);
-    Object.assign(s.g, { said: [], rejected: [], last: null, puffed: [], heat: 0, ext: 0, options: null, picker: null, turn: 0 });
+    Object.assign(s.g, { said: [], rejected: [], last: null, warn: null, puffed: [], heat: 0, ext: 0, options: null, picker: null, turn: 0 });
     s.phase = 'get';
     s.deadline = now + 4000;
   }
@@ -445,13 +479,17 @@ export class Game {
     const s = this.s;
     const g = s.g;
     if (s.phase !== 'bomb' || g.holder !== pid) return { toast: 'Wait for the bomb!', bad: true };
-    const t = text(m.text, 50);
+    const t = text(m.text, MAX_TEXT);
     if (clean(t).length < 2) return { toast: 'Type a real answer!', bad: true };
     const r = this.lookup(this.q, t);
     if (r.wrongLetter) return { toast: `Must start with ${this.q.letter.toUpperCase()}!`, bad: true };
     const name = r.a?.name;
     if (g.said.some((x) => (name ? x.name === name : !x.known && sameAnswer(x.name, t)))) return { toast: 'Already said!', bad: true };
     if (!name && g.rejected.some((x) => sameAnswer(x, t))) return { toast: 'They called jhooth on that one!', bad: true };
+    if (!name && !m.sure && !(g.warn?.turn === g.turn && sameAnswer(g.warn.text, t))) {
+      g.warn = { turn: g.turn, text: t };
+      return { changed: true };
+    }
     g.said.push({ pid, name: name || t, known: !!name, tier: r.a?.tier ?? null });
     g.last = { pid, name: name || t, known: !!name, tier: r.a?.tier ?? null, no: [] };
     s.players[pid].score += name ? POINTS[r.a.tier] : 10;
@@ -528,18 +566,19 @@ export class Game {
       code: s.code, phase: s.phase, now: Date.now(), deadline: s.deadline, me: pid, host: s.host, canHost: pid ? this.canHost(pid) : false, set: s.set,
       players: Object.values(s.players).map((p) => ({
         id: p.id, name: p.name, av: p.av, team: p.team, score: p.score, on: this.online.has(p.id),
-        ...(g?.answers ? { done: !!g.answers[p.id] } : {}), ...(g?.mode === 'bomb' ? { lives: g.lives[p.id] || 0 } : {}),
+        ...(g?.answers ? { done: !!g.answers[p.id] && !g.answers[p.id].draft } : {}), ...(g?.mode === 'bomb' ? { lives: g.lives[p.id] || 0 } : {}),
       })),
     };
     if (!g) return out;
     out.mode = g.mode; out.round = g.round; out.total = g.total;
     const q = g.qid && this.q;
-    if (q && !['intro', 'pick'].includes(s.phase)) out.q = { text: q.q, letter: q.letter || null, pack: q.pack };
+    if (q && !['intro', 'pick'].includes(s.phase)) out.q = { text: q.q, letter: q.letter || null, pack: q.pack, k: q.k };
     if (g.mode === 'bomb') {
       Object.assign(out, { holder: g.holder, order: g.order, dir: g.dir, max: g.max });
       if (pid) out.card = g.cards[pid] || null;
       if (s.phase === 'bomb') Object.assign(out, {
         heat: g.heat, turn: g.turn, puffed: g.puffed.includes(pid), said: g.said.slice(-6).map((x) => x.name),
+        warn: pid === g.holder && g.warn?.turn === g.turn ? g.warn.text : null,
         last: g.last && { ...g.last, no: g.last.no.length, mine: g.last.no.includes(pid), need: Math.max(1, Math.ceil(this.here().filter((id) => id !== g.last.pid).length / 2)) },
       });
       if (s.phase === 'boom') out.boom = g.boom;
@@ -550,12 +589,13 @@ export class Game {
     out.teamScore = g.teamScore;
     if (pid) {
       const a = g.answers?.[pid];
-      out.mine = a ? { text: a.text, name: a.name || null, unknown: !!a.unknown, dbl: !!a.dbl } : null;
+      out.mine = a ? { text: a.text, name: a.name || null, unknown: !!a.unknown, draft: !!a.draft, dbl: !!a.dbl } : null;
       out.canDouble = g.mode === 'hatke' && !g.doubled[pid] && g.round < g.total;
       if (g.mode === 'team' && s.phase === 'ask') out.mates = this.ids().filter((id) => id !== pid && s.players[id]?.team === s.players[pid]?.team && g.answers?.[id])
         .map((id) => ({ id, text: g.answers[id].name || g.answers[id].text }));
     }
     if (s.phase === 'vote') out.pending = g.pending.map((x) => ({ pid: x.pid, text: x.text, n: Object.keys(x.v).length, my: pid ? x.v[pid] ?? null : null }));
+    if (s.phase === 'vote') out.mult = g.round === g.total ? 3 : 1;
     if (s.phase === 'reveal') out.result = g.result;
     return out;
   }

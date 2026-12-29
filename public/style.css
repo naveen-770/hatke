@@ -98,6 +98,23 @@ body.hot .q .letter{background:var(--yel);color:var(--dark)}
 .r button{padding:0 16px;border-radius:10px;font-weight:800;box-shadow:inset 0 0 0 2px #b98a78}
 .r button[aria-pressed=true]{background:var(--dark);color:var(--paper);box-shadow:none}
 @keyframes in{from{opacity:0;transform:translateY(12px)}}
+.try{display:grid;gap:10px}
+.try button{border-radius:12px;font-weight:800;padding:0 12px;background:var(--dark);color:var(--paper)}
+.try button+button{background:var(--green);color:#fff}
+.ballot .r{flex-wrap:wrap}
+.r .rate{flex:1 0 100%;display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.r .rate button{padding:5px 2px;font-size:15px;line-height:1.15}
+.r .rate small{display:block;font-size:14px}
+.well{position:relative;height:300px;border-radius:18px;overflow:hidden;color:#fff;background:linear-gradient(#5cc3cf,#1f7f9c 22%,#0f4a70 55%,#041a33);border:7px solid #b0603a;border-top:0}
+.mark{position:absolute;inset-inline:0;padding-left:8px;font-size:14px;line-height:1.2;font-weight:700;border-top:2px dashed rgb(255 255 255/.28)}
+.mark.rt{padding:0 8px 0 0;text-align:right}
+.dv{position:absolute;width:80px;margin:-20px 0 0 -40px;text-align:center;line-height:1.05;animation:dive var(--t) cubic-bezier(.3,.1,.35,1) both}
+.dv i{font-style:normal;font-size:32px;display:inline-block;line-height:40px;width:40px;border-radius:50%;background:rgb(255 255 255/.22)}
+.dv small{display:block;font-size:14px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-shadow:0 1px 3px #000}
+.dv.me i{background:var(--yel)}.dv.t0 i{background:#4a90e2}.dv.t1 i{background:var(--yel)}
+.dv.flop i{filter:grayscale(1);opacity:.75}
+.many .dv{width:44px;margin:-13px 0 0 -22px}.many .dv i{font-size:20px;line-height:26px;width:26px}.many .dv:not(.me) small{display:none}
+@keyframes dive{from{top:-6%}}
 .note{background:var(--deep);border-radius:14px;padding:12px 14px}
 .note b{color:var(--yel)}
 .versus{display:grid;grid-template-columns:1fr 1fr;gap:10px;text-align:center}
@@ -150,8 +167,13 @@ dialog h2{font-size:32px;margin-bottom:14px}
 .tv .tvq{position:fixed;right:20px;bottom:20px;background:var(--paper);color:var(--dark);border-radius:14px;padding:10px;text-align:center;font-weight:800;z-index:5}
 .tv .tvq svg{width:104px;display:block}
 .tv .rows{grid-template-columns:1fr 1fr}.tv .r{padding-block:4px}.tv .r .av{font-size:32px}
-.tv .q h2{font-size:60px}.tv .p{font-size:22px}.tv .r b{font-size:26px}.tv .r span{font-size:18px}
+.tv .well{height:max(330px,54vh)}.tv .well+.rows{display:none}.tv .mark{font-size:20px}
+.tv .dv,.tv .many .dv{width:calc(94%/var(--n));min-width:0;margin:-24px 0 0;transform:translateX(-50%)}
+.tv .dv i,.tv .many .dv i{font-size:34px;line-height:46px;width:46px}.tv .dv small,.tv .many .dv:not(.me) small{display:block;font-size:18px}
+.tv .dv em{font:700 16px/1.1 Mukta,sans-serif;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;text-shadow:0 1px 3px #000}
+.tv .versus div{padding:4px}.tv .versus b{font-size:34px}.tv .q{padding:10px}
+.tv .q h2{font-size:44px}.tv .p{font-size:22px}.tv .r b{font-size:26px}.tv .r span{font-size:18px}
 .tv .bombsvg{width:260px}.tv .codebox{justify-content:center}.tv .codebox svg{width:260px;height:260px}.tv .codebox b{font-size:120px}.tv .codebox p{font-size:24px}
 @media(min-width:720px){.modes{grid-template-columns:repeat(4,1fr)}}
-@media(max-height:560px){.arena .bombsvg{width:84px}.arena{gap:8px}main{padding-top:10px;padding-bottom:12px}.q{padding:12px}.q h2{font-size:26px}.who{font-size:30px}}
+@media(max-height:560px){.arena .bombsvg{width:84px;order:1}.arena .ring{order:2}.try{gap:6px;padding:8px 12px}.try b{font-size:20px}.arena{gap:8px}main{padding-top:10px;padding-bottom:12px}.q{padding:12px}.q h2{font-size:26px}.who{font-size:30px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition:none!important}}
