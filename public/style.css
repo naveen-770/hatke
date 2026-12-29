@@ -146,10 +146,10 @@ dialog{border:0;border-radius:20px;background:var(--bg);color:var(--ink);width:m
 dialog::backdrop{background:rgb(30 0 5/.75)}
 dialog h2{font-size:32px;margin-bottom:14px}
 
-.tv main{max-width:1240px;font-size:22px;padding:28px 40px}
+.tv main{max-width:1440px;font-size:22px;padding:24px 160px 24px 40px}
 .tv .tvq{position:fixed;right:20px;bottom:20px;background:var(--paper);color:var(--dark);border-radius:14px;padding:10px;text-align:center;font-weight:800;z-index:5}
 .tv .tvq svg{width:104px;display:block}
-.tv .rows{grid-template-columns:1fr 1fr}.tv .rows.one{grid-template-columns:1fr;max-width:640px;margin:0 auto;width:100%}
+.tv .rows{grid-template-columns:1fr 1fr}.tv .r{padding-block:4px}.tv .r .av{font-size:32px}
 .tv .q h2{font-size:60px}.tv .p{font-size:22px}.tv .r b{font-size:26px}.tv .r span{font-size:18px}
 .tv .bombsvg{width:260px}.tv .codebox{justify-content:center}.tv .codebox svg{width:260px;height:260px}.tv .codebox b{font-size:120px}.tv .codebox p{font-size:24px}
 @media(min-width:720px){.modes{grid-template-columns:repeat(4,1fr)}}

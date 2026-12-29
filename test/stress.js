@@ -81,6 +81,7 @@ const rooms = await Promise.all(Array.from({ length: ROOMS }, async () => {
   for (let k = 0; k < 100 && !bots.every((b) => b.s || b.fatal); k++) await wait(100);
   return { code, bots };
 }));
+console.error('room ' + rooms[0].code);
 const refused = rooms.flatMap((r) => r.bots.filter((b) => b.fatal));
 if (N > 15 && !GIVEN && refused.length !== ROOMS * (N - 15)) problems.push(`expected ${ROOMS * (N - 15)} refused, got ${refused.length}`);
 if (N <= 15 && refused.length) problems.push('refused: ' + refused[0].fatal.msg);
