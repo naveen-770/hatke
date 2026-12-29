@@ -1,0 +1,160 @@
+# How the backend works
+
+## The big picture
+
+```mermaid
+flowchart LR
+  P[Phones] <-->|WebSocket| W[Worker<br/>src/index.js]
+  T[TV screen] <-->|WebSocket| W
+  W <--> R[One Room per party<br/>src/room.js]
+  R <--> G[Game rules<br/>src/game.js]
+  R <--> S[(Room storage)]
+  R -->|unlisted answers only| J[AI judge<br/>src/judge.js]
+  J <--> A[Workers AI<br/>Llama 3.3 70B]
+```
+
+The server decides everything: the timer, the scores and who is right. Phones and the TV only draw what the server sends them.
+
+| File | Job |
+|---|---|
+| `src/index.js` | Entry point. Creates rooms, passes WebSockets to the right room, serves the files in `public/` |
+| `src/room.js` | One party: its connections, storage, timers and calls to the AI |
+| `src/game.js` | All the rules and scoring. No network code, so tests can run it on its own |
+| `src/match.js` | Reads the question bank and matches typed answers, spelling mistakes included |
+| `src/judge.js` | The AI judge |
+| `src/bank.txt` | Questions and answers for Hatke, Sutli Bomb and Team Dive |
+| `src/ulta.txt` | Prompts for Ulta Hatke |
+| `public/app.js` | The phone and TV pages |
+| `public/scenes.js` | Background drawings: a tall one for phones and a wide one for TVs, per game |
+| `wrangler.jsonc` | Cloudflare settings |
+
+There is no separate database and there are no secret keys. The AI is reached through a binding (`env.AI`), so Cloudflare handles the access.
+
+## Rooms
+
+- `POST /api/new` picks a free four-letter code and creates the room.
+- `/ws/CODE` opens the WebSocket. The Worker finds the room with `env.ROOM.idFromName(code)`, so the same code always reaches the same Durable Object.
+- After every change, the room saves its whole state under one key (`s`) and sends each screen its own view.
+- Timers use the Durable Object alarm. `nextWake()` in `game.js` says when the next thing should happen.
+- WebSocket hibernation lets a quiet room sleep without dropping anyone.
+- A room is deleted after 6 hours without activity, once nobody is connected.
+
+### Protection against party problems
+
+- **A phone locks or loses signal:** it reconnects by itself. A random token saved on the phone gives it back the same player and score.
+- **The host disappears:** anyone can press the host buttons until the host is back.
+- **Cheating:** `view()` in `game.js` builds a separate view for each player. It never includes other players' answers while a question is open (teammates excepted) or when the bomb will burst.
+- **Different clocks:** each phone measures its offset from the server, so countdowns match.
+- **Flooding:** each connection may send about 10 messages a second, with short bursts of 30.
+
+### Messages
+
+Messages are JSON, with the type in `t`.
+
+| Phone sends | Meaning |
+|---|---|
+| `join` | Enter the room. `{tv: true}` joins as a screen, not a player |
+| `sync` | Measure the clock difference |
+| `set`, `team`, `start`, `lobby`, `next`, `pause`, `kick`, `leave` | Room and host controls |
+| `answer`, `keep`, `vote` | Answer, ask for a friends' vote, vote |
+| `jhooth`, `card`, `phoonk`, `cat` | Sutli Bomb: challenge, use a card, shorten the fuse, pick a category |
+| `emo` | Send a reaction |
+
+| Server sends | Meaning |
+|---|---|
+| `state` | Everything this screen may see. Sent after each change |
+| `you` | Your player id |
+| `toast` | A short message for one player |
+| `emo`, `sync`, `fatal` | A reaction, the clock reply, or the reason you were disconnected |
+
+## How an answer is checked
+
+```mermaid
+flowchart TD
+  A[Player types an answer] --> B{On our list?}
+  B -->|yes, instant| C[Accepted with its points]
+  B -->|no| D{Is the AI available?}
+  D -->|no| F[Try again, or ask friends to vote]
+  D -->|yes| E{AI verdict}
+  E -->|fits| C
+  E -->|does not fit| F
+  E -->|slow or failed| F
+```
+
+**1. Our list.** `matchAnswer()` in `src/match.js` changes the many ways of typing Hindi in English letters into one shape, so "Dilwaale" matches "Dilwale". It also allows small typing mistakes, other names for the same thing, and the start of a long name when only one answer fits. Most answers stop here and never reach the AI.
+
+**2. The AI judge,** only for answers that are not on the list.
+
+**3. Friends' vote.** Friends decide whether it counts and how rare it is.
+
+In **Sutli Bomb** the bomb moves on at once and the AI checks in the background. If it says no, the bomb comes back. **Ulta Hatke** never uses the AI, because the goal is only to match your friends.
+
+| Rarity | Points |
+|---|---|
+| 1. Sabko pata hai | 20 |
+| 2. Theek hai | 40 |
+| 3. Hatke! | 70 |
+| 4. Ekdum hatke! | 100 |
+
+The last question is worth triple in Hatke and Team Dive.
+
+## The AI judge
+
+**Model:** `@cf/meta/llama-3.3-70b-instruct-fp8-fast` (Meta's Llama 3.3 70B), hosted by Cloudflare.
+
+**How it is connected.** `wrangler.jsonc` contains `"ai": { "binding": "AI" }`, and the room creates `new Judge(env.AI)`. The call itself is one line in `src/judge.js`:
+
+```js
+this.ai.run(MODEL, { messages: messages(q, typed), max_tokens: 120, temperature: 0 });
+```
+
+**What it is sent.** The rules, the question, a few answers from our list for three of the four rarity levels, and what the player typed. No names, scores or room codes.
+
+**What it replies.** Short JSON, which `parseVerdict()` checks before the game uses it:
+
+```json
+{ "fits": true, "rarity": 4, "name": "Chhena Poda", "why": "sweet from Odisha" }
+```
+
+If the corrected name turns out to be on our list, our own rarity is used instead of the AI's.
+
+### It must never stop the game
+
+| Risk | What happens |
+|---|---|
+| The AI is slow | After 5 seconds (2.8 in Sutli Bomb) the game stops waiting and friends decide |
+| The AI fails 3 times in a row | It is switched off for 1 minute in that room |
+| The free daily allowance runs out | It is switched off for 15 minutes in that room, then tried again |
+| One room uses too much | At most 600 checks per room, until the room is reloaded from storage |
+| One player keeps guessing | At most 4 checks per question (3 in Sutli Bomb) |
+| The same answer is typed again | The earlier verdict is reused |
+| A player types orders to the AI | The prompt says a typed answer is never an instruction, and obvious attempts are refused before they reach it |
+| The AI is wrong | The player can still ask friends to vote, or send it anyway in Sutli Bomb |
+
+### Why this model
+
+In December 2026 we tested models on Cloudflare with 55 tricky answers: rare but correct, off topic, made up, and Hinglish.
+
+| Model | Correct | Usual time | Slowest 5% |
+|---|---|---|---|
+| **Llama 3.3 70B** | **52 of 55** | **1.1 to 1.2 s** | 2.2 to 4.4 s |
+| Gemma 4 26B | 51 to 52 | 1.5 s | 3.8 to 48 s |
+| GPT-OSS 120B | 48 | 1.7 s | 6.2 s |
+| GLM 4.7 Flash | 45 | 1.0 s | 1.9 s |
+| Qwen 3.8 27B | 41 | 4.0 s | 12.1 s |
+
+With the final prompt, Llama 3.3 70B got 53 of 55. It still makes mistakes: it rejected Guddu, a real Shah Rukh Khan film, and accepted tarbooz as a vegetable.
+
+Running on Cloudflare also means no extra account, key or server.
+
+### Limits and cost
+
+When this was written, Cloudflare's free plan gave 10,000 "neurons" (its unit of AI use) a day, resetting at 5:30 AM IST. One check used roughly 10, so expect somewhat under 1,000 checks a day, shared by all rooms. After that the game carries on with the friends' vote. Check [Cloudflare's current pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/).
+
+### Changing the model or the prompt
+
+Both are at the top of `src/judge.js`. To use another provider, pass `Judge` any object with the same `run(model, options)` method. Keep one rule: when in doubt, return `null`, and the friends' vote takes over.
+
+## Remembering played questions
+
+Each phone keeps short ids of the questions it has played and sends them when it joins. A new room then avoids those questions, and only repeats the oldest ones once everything has been played.

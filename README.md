@@ -1,24 +1,53 @@
 # Hatke
 
-A party game for up to 15 phones, with an optional big screen. Four modes: Hatke, Sutli Bomb, Ulta Hatke, Team Dive.
+A party game for up to 15 phones, with an optional TV screen. Think of an answer nobody else will. Made for Indian friends: Bollywood, cricket, khana, places, nostalgia and more.
 
-- `npm run dev` runs it on this computer at http://localhost:8799
-- `npm test` checks spelling matching and plays hundreds of full games at high speed
-- `npm run stress -- --url <address> --players 15 --mode bomb --flaky` simulates a party (modes: hatke, bomb, ulta, team)
-- `npm run deploy` puts it online on Cloudflare (free plan)
+**Play it: https://hatke.sutlibomb.workers.dev** (no app, no sign-up)
 
-Answers that are not in the bank go to an AI judge (`src/judge.js`, Llama 3.3 70B on Cloudflare Workers AI), which says if they fit the question and how rare they are. If it says no, is slow, or has used up its free daily allowance, they can be retyped or sent to a friends' vote, where friends also say how rare they are. Each phone remembers what it has played, so new rooms avoid repeats.
+| Game | How it works |
+|---|---|
+| **Hatke** | Rare answers win. Say the same as a friend and you both get zero. |
+| **Sutli Bomb** | Answer fast and pass the bomb before it bursts on you. |
+| **Ulta Hatke** | The opposite: everyone tries to give the same answer. |
+| **Team Dive** | Hatke in two teams. No repeats inside a team. |
 
-Questions live in `src/bank.txt` (four lines per question, most obvious answers first) and `src/ulta.txt` (one per line).
-Big screen: on a laptop, choose "Use this as the TV screen" (or open `/tv/ROOMCODE`). It shows the game but is not a player; the first phone to join is the host. Preview the New Year countdown: `/?midnight=1`.
+## Play with a TV
 
-## Setting up on another computer
+1. Open the link on a laptop connected to the TV and choose **Use this as the TV screen**. The laptop only shows the game; it is not a player.
+2. Click **Full screen with sound**.
+3. Everyone scans the QR code. The first phone to join is the host and starts the games.
 
-1. Install [Node.js](https://nodejs.org) 20 or newer and [Git](https://git-scm.com).
-2. `git clone https://github.com/naveen-770/hatke.git`, then `cd hatke`
-3. `npm install`
-4. `npm run dev`
+Without a TV, one phone taps **Start a new room** and shares the code.
 
-Before you start work, run `git pull`. To share changes: `git add -A`, `git commit -m "what changed"`, `git push`.
+## Run it on your computer
 
-`npm run deploy` publishes to whichever Cloudflare account is signed in on that computer (`npx wrangler login`), so only the owner's account updates the live game. Pushing to GitHub does not update it.
+You need [Node.js](https://nodejs.org) 20 or newer and [Git](https://git-scm.com). No account or key is needed.
+
+```sh
+git clone https://github.com/naveen-770/hatke.git
+cd hatke
+npm install
+npm run dev
+```
+
+Open http://localhost:8799. Everything works except the AI judge, so answers that are not on the list go to a friends' vote. To run it with the AI, see [CONTRIBUTING.md](CONTRIBUTING.md#run-it-with-the-ai-judge).
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Runs the game on your computer, without the AI |
+| `npm run dev:ai` | The same with the AI judge (needs a free Cloudflare login) |
+| `npm test` | Checks the rules and answer matching, and plays hundreds of full games |
+| `npm run stress` | Simulates a room full of phones |
+| `npm run deploy` | Publishes to the Cloudflare account signed in on your computer |
+
+## How it is built
+
+- **Hosting:** one [Cloudflare Worker](https://developers.cloudflare.com/workers/), with one [Durable Object](https://developers.cloudflare.com/durable-objects/) per room, on the free plan
+- **Live updates:** WebSockets
+- **AI judge:** Llama 3.3 70B on [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/), only for answers that are not on our lists
+- **Phones and TV:** plain JavaScript and CSS, with no framework and no build step
+
+More detail:
+
+- [docs/BACKEND.md](docs/BACKEND.md): the server, the rooms, the AI judge and why this model
+- [CONTRIBUTING.md](CONTRIBUTING.md): set up, add questions, test and send a change
