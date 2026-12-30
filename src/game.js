@@ -147,6 +147,8 @@ export class Game {
     if (g?.mode === 'bomb' && g.start && g.round <= 1 && ['intro', 'get', 'bomb'].includes(s.phase) && !g.order.includes(p.id)) {
       g.order.push(p.id); g.lives[p.id] = g.start; g.cards[p.id] = pick(CARDS);
     }
+    // A refreshed page is no longer changing its answer. One that only lost its connection says so again.
+    if (g?.typed?.[p.id]?.edit) delete g.typed[p.id];
     this.remember(m.seen);
     return { pid: p.id };
   }

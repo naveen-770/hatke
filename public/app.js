@@ -667,6 +667,7 @@ const vv = window.visualViewport;
 if (vv) { const fit = () => { if (vv.scale > 1.01) return; document.body.style.height = vv.height + 'px'; scrollTo(0, 0); }; vv.addEventListener('resize', fit); fit(); }
 
 document.addEventListener('fullscreenchange', () => { if (tv) render(); });
+if (tv) document.fonts?.addEventListener('loadingdone', () => render()); // text changes height when its font arrives, so fit the page again
 let wide = big(); addEventListener('resize', () => { if (S) { render(); setTimeout(render, 150); } if (!S && wide !== big()) { wide = big(); saveMe(); render(); } });
 
 if (tv && room) { joined = true; render(); connect(); keepAwake(); } else render();

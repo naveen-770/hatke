@@ -195,3 +195,17 @@ test('Team Dive: changing to a teammate\'s answer is refused and the old one sta
   assert.ok(say(g, mate, a.name).bad);
   assert.equal(g.s.g.answers[mate].text, b.name);
 });
+
+test('a phone refreshed in the middle of a change does not hold up the round', () => {
+  const { g, ids } = party('hatke');
+  const [a, b] = g.q.answers;
+  say(g, ids[0], a.name); change(g, ids[0], b.name);
+  say(g, ids[1], a.name); say(g, ids[2], a.name);
+  g.settle();
+  assert.ok(g.s.deadline - Date.now() > 10000);
+  g.join({ token: 'token-0000', name: 'P0' });
+  g.settle();
+  assert.ok(g.s.deadline - Date.now() < 1000);
+  timeUp(g);
+  assert.equal(g.s.g.answers[ids[0]].text, a.name);
+});

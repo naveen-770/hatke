@@ -9,16 +9,16 @@ Grouped by date, then by feature. New changes go under their date, newest first.
 - It goes through the same checks: answer list, AI judge, friends' vote and Ulta Hatke matching.
 - In Sutli Bomb, a typed answer can pass the bomb when the fuse ends, once per player on each bomb.
 
-### Shorter Ulta Hatke list (branch `chirag`, not merged yet)
+### Shorter Ulta Hatke list (PR #6, merged)
 - Removed 126 of 456 prompts, leaving 330:
   - 56 were too open for people to match.
   - 51 were flat or had one obvious answer.
   - 19 repeated another prompt.
 
-### Questions about our friend group (branch `chirag`, not merged yet)
+### Questions about our friend group (PR #6, merged)
 - Added 12 Ulta Hatke prompts, such as "Who's always late?", mixed in with the rest (342 in all).
 
-### Awards at the end of each game (branch `chirag`, not merged yet)
+### Awards at the end of each game (PR #6, merged)
 
 - The final screen, on phones and TV, now gives titles below the scores:
   - Hatke and Team Dive: 🦄 Most Hatke (most rare answers), 🐒 Copycat (most answers someone else also gave).
@@ -27,13 +27,13 @@ Grouped by date, then by feature. New changes go under their date, newest first.
 - A title is left out if nobody earned it, if everyone would get it, or if more than three people tie.
 - Counted for one game at a time, not the whole night.
 
-### More time to answer (branch `chirag`, not merged yet)
+### More time to answer (PR #6, merged)
 
 - Time to answer each question is now 40 seconds by default (was 25).
 - The host can pick 40 seconds, 1 minute or 90 seconds. The 15 and 25 second options are removed.
 - Applies to Hatke, Ulta Hatke and Team Dive. Sutli Bomb has its own fuse and is unchanged.
 
-### Change your answer until time is up (branch `chirag`, not merged yet)
+### Change your answer until time is up (PR #6, merged)
 - After sending, **Change answer** brings the old answer back into the box to fix or replace. **Keep this one** cancels.
 - While someone is changing, the round waits for the timer instead of ending early.
 - If time runs out mid-change, what is in the box replaces the old answer. An empty box keeps it.
