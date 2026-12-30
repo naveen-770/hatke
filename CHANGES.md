@@ -15,6 +15,9 @@ Grouped by date, then by feature. New changes go under their date, newest first.
   - 51 were flat or had one obvious answer.
   - 19 repeated another prompt.
 
+### Questions about our friend group (branch `chirag`, not merged yet)
+- Added 12 Ulta Hatke prompts, such as "Who's always late?", mixed in with the rest (342 in all).
+
 ## 29 December 2026
 
 ### Change question (PR #1, merged)
