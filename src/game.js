@@ -8,14 +8,14 @@ const MODES = ['hatke', 'bomb', 'ulta', 'team'];
 const CARDS = ['reverse', 'skip', 'throw'];
 const GRACE = 600;
 const MAX_TEXT = 80;
-// [counted as, title, what the number means]
+// [counted as, title, what the number means, and when it is 1]
 const AWARDS = [
-  ['rare', '🦄 Most Hatke', 'rare answers'],
-  ['clash', '🐒 Copycat', 'answers someone else also gave'],
-  ['match', '🧠 Ek Dimaag', 'matches with friends'],
-  ['alone', '🛸 Alag Duniya', 'times matched nobody'],
-  ['burst', '💣 Bomb Magnet', 'bombs burst on them'],
-  ['jhooth', '🤥 Jhootha', 'times called out'],
+  ['rare', '🦄 Most Hatke', 'rare answers', 'rare answer'],
+  ['clash', '🐒 Copycat', 'answers someone else also gave', 'answer someone else also gave'],
+  ['match', '🧠 Ek Dimaag', 'matches with friends', 'match with a friend'],
+  ['alone', '🛸 Alag Duniya', 'times matched nobody', 'time matched nobody'],
+  ['burst', '💣 Bomb Magnet', 'bombs burst on them', 'bomb burst on them'],
+  ['jhooth', '🤥 Jhootha', 'times called out', 'time called out'],
 ];
 const RETRY = 8000; // time to try again after "not on our list"
 const MAX_USED = 1200;
@@ -625,11 +625,11 @@ export class Game {
   // Titles for the last screen. One that nobody earned, or that most of the room would share, is left out.
   awards() {
     const ids = this.ids().filter((id) => this.s.players[id]);
-    return AWARDS.flatMap(([key, title, why]) => {
+    return AWARDS.flatMap(([key, title, why, one]) => {
       const n = (id) => this.s.g.stats?.[id]?.[key] || 0;
       const top = Math.max(0, ...ids.map(n));
       const pids = ids.filter((id) => n(id) === top);
-      return top && pids.length < ids.length && pids.length <= 3 ? [{ title, why, n: top, pids }] : [];
+      return top && pids.length < ids.length && pids.length <= 3 ? [{ title, why: top === 1 ? one : why, n: top, pids }] : [];
     });
   }
 

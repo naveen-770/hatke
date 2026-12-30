@@ -22,6 +22,7 @@ test('Hatke: the rare answer and the copied answer each earn a title', () => {
   g.tick(g.nextWake()); assert.equal(g.s.phase, 'reveal');
   g.over();
   assert.deepEqual(titles(g, ids[0]), [['Most Hatke', [ids[0]], 1], ['Copycat', [ids[1], ids[2]], 1]]);
+  assert.deepEqual(g.view(ids[0]).awards.map((x) => x.why), ['rare answer', 'answer someone else also gave'], 'one is not "1 answers"');
 });
 
 test('Ulta Hatke: matching and being alone', () => {
