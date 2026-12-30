@@ -115,11 +115,17 @@ function ticking() {
 
 // ---------- connection ----------
 const now = () => Date.now() + offset;
-const tx = (o) => { if (ws?.readyState === 1) { ws.send(JSON.stringify(o)); return true; } toast('No connection yet, retrying…'); return false; };
+let lastTx = 0;
+const tx = (o) => { if (ws?.readyState === 1) { lastTx = Date.now(); ws.send(JSON.stringify(o)); return true; } toast('No connection yet, retrying…'); return false; };
 function connect() {
   if (dead || !room) return;
   clearTimeout(connect.t);
-  const sock = ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/${room}`);
+  use(dial());
+}
+const dial = () => new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/${room}`);
+// Plays over this connection from now on. It may already be open: see faster().
+function use(sock) {
+  ws = sock;
   const slow = setTimeout(() => sock.readyState === 0 && sock.close(), 7000);
   sock.onopen = () => {
     clearTimeout(slow); lastPong = Date.now(); typed = '';
@@ -130,7 +136,7 @@ function connect() {
   sock.onmessage = (e) => {
     if (sock !== ws) return;
     lastPong = Date.now();
-    if (e.data === 'pong') return;
+    if (e.data === 'pong') { if (pinged && Date.now() - pinged > 500) lagged = true; pinged = 0; return; }
     const m = JSON.parse(e.data);
     if (m.t === 'sync') { const rtt = Date.now() - m.c; if (rtt < bestRtt) { bestRtt = rtt; offset = m.now + rtt / 2 - Date.now(); } }
     else if (m.t === 'state') { tries = 0; $('net').hidden = true; if (bestRtt === 1e9) offset = m.s.now - Date.now(); apply(m.s); }
@@ -144,12 +150,53 @@ function connect() {
     if (S) $('net').hidden = false;
     connect.t = setTimeout(connect, Math.min(3000, 250 * 2 ** tries++) + Math.random() * 250);
   };
+  if (sock.readyState === 1) sock.onopen();
+}
+
+// Some connections get a slow route to the server and keep it. A new one often gets a better route, so between questions
+// a slow phone or TV tries three spare ones, and moves to the fastest without anyone noticing.
+const SLOW = 200, GAIN = 50; // ms
+let tested = null, testing = false, testAt = 0, testGap = 30000, pinged = 0, lagged = false;
+const between = () => joined && !dead && !document.hidden && ws?.readyState === 1 && ['lobby', 'intro', 'reveal', 'boom', 'over'].includes(S?.phase) && Date.now() - lastTx > 1500;
+// The middle one of five round trips, or Infinity if the connection fails or takes too long.
+const speed = (sock) => new Promise((done) => {
+  const times = [];
+  let at = 0;
+  const end = (v) => { clearTimeout(late); sock.removeEventListener('message', got); sock.removeEventListener('open', ping); sock.removeEventListener('close', lost); done(v); };
+  const ping = () => { if (sock.readyState !== 1) return end(Infinity); at = performance.now(); sock.send('ping'); };
+  const got = (e) => {
+    if (e.data !== 'pong' || !at) return;
+    times.push(performance.now() - at); at = 0;
+    if (times.length === 5) end(times.sort((a, b) => a - b)[2]); else setTimeout(ping, 60);
+  };
+  const lost = () => end(Infinity);
+  const late = setTimeout(lost, 6000);
+  sock.addEventListener('message', got); sock.addEventListener('close', lost);
+  if (sock.readyState === 0) sock.addEventListener('open', ping); else ping();
+});
+async function faster() {
+  if (testing || !between() || (tested === ws && !(lagged && Date.now() - testAt > testGap))) return;
+  testing = true; lagged = false; testAt = Date.now();
+  const old = tested = ws;
+  let spare = [];
+  try {
+    const mine = await speed(old);
+    if (mine < SLOW || !between() || ws !== old) return;
+    spare = [dial(), dial(), dial()];
+    const times = await Promise.all(spare.map(speed)), best = Math.min(...times);
+    if (mine - best < GAIN) { testGap = Math.min(testGap * 2, 600000); return; } // the internet itself is slow: ask less often
+    if (!between() || ws !== old) { tested = null; return; } // a question has started: try again after it
+    const [next] = spare.splice(times.indexOf(best), 1);
+    use(next); tested = next; testGap = 30000;
+    setTimeout(() => old.close(), 1000);
+  } finally { spare.forEach((x) => x.close()); testing = false; }
 }
 setInterval(() => {
   if (ws?.readyState === 2) return ws.onclose?.(); // stuck while closing
   if (ws?.readyState !== 1) return;
   if (Date.now() - lastPong > 14000) return ws.close(), ws.onclose?.();
-  ws.send('ping');
+  pinged = Date.now(); ws.send('ping');
+  faster();
 }, 5000);
 const revive = () => {
   if (document.hidden || dead || !joined) return;

@@ -43,6 +43,7 @@ There is no separate database and there are no secret keys. The AI is reached th
 ### Protection against party problems
 
 - **A phone locks or loses signal:** it reconnects by itself. A random token saved on the phone gives it back the same player and score.
+- **A phone gets a slow route:** between questions, a phone or TV with slow replies tries three spare connections and moves to the fastest. If none is better, it tries again less and less often.
 - **Results and How to play stay up:** after each question or blast, and the first time a room plays a game, there is no timer and the room waits for the host's `next`.
 - **A phone is locked when Sutli Bomb starts:** its player, or a late friend, still gets in with full lives until the first bomb bursts. After that, newcomers join as a bhoot.
 - **An answer is refused near the end:** the timer goes back up to 8 seconds so the player can try again, but a question never runs more than 10 seconds over.
