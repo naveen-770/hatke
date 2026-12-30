@@ -88,7 +88,7 @@ if (N > 15 && !GIVEN && refused.length !== ROOMS * (N - 15)) problems.push(`expe
 if (N <= 15 && refused.length) problems.push('refused: ' + refused[0].fatal.msg);
 if (!GIVEN) for (const { bots } of rooms) {
   const host = bots.find((b) => b.s?.me === b.s?.host) || bots[0];
-  host.tx({ t: 'set', set: { mode: MODE, rounds: 5, secs: 15, penalty: 'dare' } }); await wait(150); host.tx({ t: 'start' });
+  host.tx({ t: 'set', set: { mode: MODE, rounds: 5, secs: 40, penalty: 'dare' } }); await wait(150); host.tx({ t: 'start' });
 }
 let flake;
 if (FLAKY) flake = setInterval(() => { for (const { bots } of rooms) { const b = pick(bots); if (b.ws.readyState === 1) { stats.drops++; b.ws.terminate(); } } }, 1500);

@@ -15,7 +15,7 @@ function play(mode, n, chaos) {
   const add = (i) => { const r = g.join({ token: 'token-000' + i, name: 'P' + i, av: 0 }); if (r.pid) g.online.add(r.pid); return r; };
   for (let i = 0; i < n; i++) add(i);
   const host = () => g.here().find((id) => g.canHost(id));
-  g.act(host(), { t: 'set', set: { mode, rounds: 5, secs: 15, penalty: pick(['off', 'dare', 'sip']) } });
+  g.act(host(), { t: 'set', set: { mode, rounds: 5, secs: 40, penalty: pick(['off', 'dare', 'sip']) } });
   assert.ok(g.act(host(), { t: 'start' }).changed);
   let steps = 0, busted = 0;
   while (g.s.phase !== 'over') {

@@ -47,7 +47,7 @@ export class Game {
   static fresh(code) {
     return {
       code, host: null, phase: 'lobby', deadline: null, touched: Date.now(), seq: 1, players: {}, used: [], done: [], g: null,
-      set: { mode: 'hatke', rounds: 7, secs: 25, packs: [...PACKS], penalty: 'off' },
+      set: { mode: 'hatke', rounds: 7, secs: 40, packs: [...PACKS], penalty: 'off' },
     };
   }
 
@@ -228,7 +228,7 @@ export class Game {
     const t = this.s.set;
     if (MODES.includes(x.mode)) t.mode = x.mode;
     if ([5, 7, 10].includes(x.rounds)) t.rounds = x.rounds;
-    if ([15, 25, 40].includes(x.secs)) t.secs = x.secs;
+    if ([40, 60, 90].includes(x.secs)) t.secs = x.secs;
     if (['off', 'dare', 'sip'].includes(x.penalty)) t.penalty = x.penalty;
     if (Array.isArray(x.packs)) { const p = PACKS.filter((k) => x.packs.includes(k)); if (p.length) t.packs = p; }
   }

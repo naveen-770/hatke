@@ -9,7 +9,7 @@ const { Game } = await import('data:text/javascript;base64,' + Buffer.from(o.out
 const party = (mode, ai = true, n = 3) => {
   const g = new Game(Game.fresh('TEST')); g.ai = ai;
   const ids = Array.from({ length: n }, (_, i) => { const { pid } = g.join({ token: 'token-000' + i, name: 'P' + i }); g.online.add(pid); return pid; });
-  g.act(ids[0], { t: 'set', set: { mode, rounds: 5, secs: 15 } }); g.act(ids[0], { t: 'start' }); g.advance(Date.now());
+  g.act(ids[0], { t: 'set', set: { mode, rounds: 5, secs: 40 } }); g.act(ids[0], { t: 'start' }); g.advance(Date.now());
   if (mode === 'bomb') g.advance(Date.now());
   return { g, ids };
 };

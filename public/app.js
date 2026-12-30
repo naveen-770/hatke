@@ -273,7 +273,7 @@ const big = () => innerWidth >= 900 && innerHeight >= 500 && !matchMedia('(point
 const PEN = { off: 'no penalty', dare: 'dares', sip: 'sips' };
 const setLine = () => [S.set.mode === 'bomb' ? '' : `${S.set.rounds} questions, ${S.set.secs} sec`, S.set.mode === 'ulta' ? '' : S.set.packs.length === Object.keys(PACK).length ? 'all topics' : `${S.set.packs.length} topics`, PEN[S.set.penalty]].filter(Boolean).join(', ');
 const setSheet = () => `<h2>Settings</h2><div class="set">${S.canHost ? '' : '<p class="dim">Only the host can change these.</p>'}
-  ${S.set.mode === 'bomb' ? '' : `<div><h3>Questions</h3>${seg('rounds', [[5, '5'], [7, '7'], [10, '10']])}</div><div><h3>Time to answer</h3>${seg('secs', [[15, '15 sec'], [25, '25 sec'], [40, '40 sec']])}</div>`}
+  ${S.set.mode === 'bomb' ? '' : `<div><h3>Questions</h3>${seg('rounds', [[5, '5'], [7, '7'], [10, '10']])}</div><div><h3>Time to answer</h3>${seg('secs', [[40, '40 sec'], [60, '1 min'], [90, '90 sec']])}</div>`}
   ${S.set.mode === 'ulta' ? '' : `<div><h3>Topics</h3><div class="seg">${Object.entries(PACK).map(([k, l]) => `<button data-a="pack" data-v="${k}" aria-pressed="${S.set.packs.includes(k)}" ${S.canHost ? '' : 'disabled'}>${l}</button>`).join('')}</div></div>`}
   <div><h3>Penalty for the round's loser</h3>${seg('penalty', [['off', 'None'], ['dare', 'Dare'], ['sip', 'Sip or paani']])}</div><button class="btn" data-a="close">Done</button></div>`;
 // Host only. It takes two taps, so nobody changes a question by accident.
