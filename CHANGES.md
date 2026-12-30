@@ -18,6 +18,12 @@ Grouped by date, then by feature. New changes go under their date, newest first.
 ### Questions about our friend group (branch `chirag`, not merged yet)
 - Added 12 Ulta Hatke prompts, such as "Who's always late?", mixed in with the rest (342 in all).
 
+### Change your answer until time is up (branch `chirag`, not merged yet)
+- After sending, **Change answer** brings the old answer back into the box to fix or replace. **Keep this one** cancels.
+- While someone is changing, the round waits for the timer instead of ending early.
+- If time runs out mid-change, what is in the box replaces the old answer. An empty box keeps it.
+- Applies to Hatke, Ulta Hatke and Team Dive. Sutli Bomb answers pass the bomb at once, so they cannot be changed.
+
 ## 29 December 2026
 
 ### Change question (PR #1, merged)

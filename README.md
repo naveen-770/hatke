@@ -19,6 +19,8 @@ A party game for up to 15 phones, with an optional TV screen. Think of an answer
 4. A **How to play** card shows for the game the host picks. The first time a room plays a game, it stays up until the host taps **Let's go**.
 5. After each result, the host taps **Next question** (or **Next round**) when everyone is ready.
 
+Sent the wrong thing? Tap **Change answer** before the round ends. The round waits for the timer while you are changing it.
+
 If time runs out while you are still typing, whatever is in the box is sent for you. In Sutli Bomb this can save you once on each bomb, under the same rules as tapping Send.
 
 If nobody likes a question, the host can tap **Change question** on their phone, up to 3 times a game. In Sutli Bomb, tap it before the fuse is lit.

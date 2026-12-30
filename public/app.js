@@ -49,7 +49,7 @@ function saw(k) {
   store.set('hatke-seen' + slot, seen);
 }
 
-let ws, S = null, prev = null, joined = false, dead = null, tries = 0, lastPong = 0, offset = 0, bestRtt = 1e9, dbl = false, throwing = false, armed = 0, sending = 0;
+let ws, S = null, prev = null, joined = false, dead = null, tries = 0, lastPong = 0, offset = 0, bestRtt = 1e9, dbl = false, throwing = false, armed = 0, sending = 0, editing = false;
 let phaseAt = 0, phaseMs = 16000, flight = null, sheet = null;
 const at = {}; // when each player joined or answered, so their hop plays once
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -180,7 +180,7 @@ function apply(s) {
   if (sheet && s.phase !== 'lobby') $('menu').close();
   if (me) saw(s.q?.k);
   if (fresh) {
-    throwing = false; dbl = !!s.mine?.dbl; sending = 0; armed = 0;
+    throwing = false; dbl = !!s.mine?.dbl; sending = 0; armed = 0; editing = false;
     if (swapped) toast('New question!');
     if (['ask', 'get', 'lobby', 'reveal', 'boom', 'over'].includes(s.phase)) say.value = '';
     if (s.phase === 'ask') tone(520, 0.12, 'triangle', 0.12, 780);
@@ -316,7 +316,7 @@ const screens = {
       ${swapBtn()}
       ${m?.checking ? `<div class="said ai" role="status"><p>AI is checking<i></i><i></i><i></i></p><b>${esc(m.text)}</b></div>`
     : m?.draft ? `<div class="said try"><p>${m.why ? `AI says no: ${esc(m.why)}` : 'Not on our list. Check it, or type another:'}</p><b>${esc(m.text)}</b><div class="row"><button data-a="retry">Try again</button><button data-a="keep">${S.players.filter((p) => p.on).length > 1 ? 'Ask friends to vote' : 'Skip this one'}</button></div></div>`
-    : m ? `<div class="said"><p>${m.unknown ? 'Your friends will vote on this' : `${m.ai ? 'AI says yes! ' : ''}Locked in${m.dbl ? ' with 2x' : ''}`}</p><b>${esc(m.name || m.text)}</b></div>` : ''}
+    : m ? `<div class="said"><p>${m.unknown ? 'Your friends will vote on this' : `${m.ai ? 'AI says yes! ' : ''}Locked in${m.dbl ? ' with 2x' : ''}`}</p><b>${esc(m.name || m.text)}</b>${editing ? '<p>Type the new one and tap Send</p>' : ''}<div class="row"><button data-a="${editing ? 'unchange' : 'change'}">${editing ? 'Keep this one' : 'Change answer'}</button></div></div>` : ''}
       ${S.mates?.length ? `<div class="note"><b>Your team said</b><br>${S.mates.map((x) => `${esc(P(x.id).name)}: ${esc(x.text)}`).join('<br>')}</div>` : ''}
       <div class="wait">${tv ? '<p class="tell">Type your answer on your phone</p>' : ''}<p>${done} of ${S.players.filter((p) => p.on || p.done).length} answered</p>${edge()}</div></div>`;
   },
@@ -468,16 +468,22 @@ function render() {
   const early = S?.phase === 'reveal' && performance.now() - phaseAt < diveSecs(S) * 1000 - 20 ? S.result.rows.find((r) => r.pid === S.me)?.pts || 0 : 0;
   $('vol').hidden = !(tv && S);
   if (S) { $('menuBtn').textContent = S.code; $('mine').textContent = me && S.phase !== 'lobby' && S.mode !== 'bomb' ? `${me.score - early} pts` : ''; }
+  box();
+  clock();
+  typingSoon(); // the bomb may have just landed on someone who had a word ready
+}
+
+// The answer box and its 2x button: shown while there is something to type.
+function box() {
+  const me = S?.me && P(S.me);
   const bomb = S?.phase === 'bomb';
   document.body.classList.toggle('hot', !!(bomb && S.me && S.holder === S.me));
-  const show = !!me && ((S.phase === 'ask' && (!S.mine || S.mine.draft)) || (['bomb', 'get'].includes(S.phase) && me.lives > 0));
+  const show = !!me && ((S.phase === 'ask' && (!S.mine || S.mine.draft || editing)) || (['bomb', 'get'].includes(S.phase) && me.lives > 0));
   composer.hidden = !show;
   $('dbl').hidden = !(show && S.phase === 'ask' && S.canDouble);
   $('dbl').setAttribute('aria-pressed', dbl);
   say.placeholder = bomb ? (S.holder === S.me ? 'Jaldi!' : 'Keep one ready') : S?.phase === 'get' ? 'Think of one' : 'Type your answer';
   if (!show && document.activeElement === say) say.blur();
-  clock();
-  typingSoon(); // the bomb may have just landed on someone who had a word ready
 }
 
 // What is typed but not sent also goes to the room, which sends it for you if time runs out.
@@ -485,7 +491,7 @@ let typed = '', typingT = 0;
 function typingNow() {
   typingT = 0;
   if (!S?.me || composer.hidden || ws?.readyState !== 1 || !(S.phase === 'ask' || (S.phase === 'bomb' && S.holder === S.me))) return;
-  const msg = JSON.stringify({ t: 'typing', r: S.round, v: S.swaps, turn: S.turn, text: say.value.trim(), dbl });
+  const msg = JSON.stringify({ t: 'typing', r: S.round, v: S.swaps, turn: S.turn, text: say.value.trim(), dbl, edit: editing });
   if (msg !== typed) ws.send(typed = msg);
 }
 const typingSoon = () => { typingT ||= setTimeout(typingNow, 200); };
@@ -617,6 +623,8 @@ const actions = {
   start() { tx({ t: 'start' }); }, lobby() { $('menu').close(); tx({ t: 'lobby' }); },
   next() { tx({ t: 'next', ...drawn }); },
   vote(b) { tx({ t: 'vote', r: drawn.r, id: b.dataset.id, d: +b.dataset.d }); },
+  change() { editing = true; say.value = S.mine.text; render(); box(); say.focus(); say.select(); typingSoon(); },
+  unchange() { say.value = ''; editing = false; clearTimeout(typingT); typingT = 0; tx({ t: 'typing', r: S.round, v: S.swaps, text: '' }); render(); box(); },
   retry() { say.focus(); say.select(); }, keep() { tx({ t: 'keep', r: S.round, v: S.swaps, dbl }); },
   swap() {
     if (armed) { clearTimeout(armed); armed = 0; tx({ t: 'swap', r: drawn.r, v: drawn.v }); }
@@ -645,6 +653,7 @@ composer.addEventListener('submit', (e) => {
   if (S.phase === 'get' || (S.phase === 'bomb' && S.holder !== S.me)) return toast('Wait for the bomb!');
   sending = Date.now();
   tx({ t: 'answer', r: S.round, v: S.swaps, text, dbl });
+  if (editing) { editing = false; clearTimeout(typingT); typingT = 0; render(); box(); }
 });
 main.addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; if (e.target.id === 'code') doJoinCode(); if (e.target.id === 'name' && room) enter(); });
 

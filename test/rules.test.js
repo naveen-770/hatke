@@ -29,7 +29,8 @@ test('an unknown answer can be changed, and does not end the round', () => {
   assert.ok(g.s.deadline <= g.s.g.latest);
   say(g, ids[2], real[2]);
   assert.equal(g.view(ids[2]).mine.name, real[2]);
-  assert.ok(say(g, ids[2], real[0]).bad, 'a listed answer is locked');
+  say(g, ids[2], real[0]);
+  assert.equal(g.view(ids[2]).mine.name, real[0], 'an answer can be changed until the round ends');
   g.settle();
   assert.ok(g.s.deadline - Date.now() < 1000, 'round ends once everyone is done');
 });
@@ -37,7 +38,6 @@ test('friends decide if it counts and how rare it is', () => {
   for (const [votes, pts] of [[[3, 3], 100], [[1, 3], 40], [[2, 0], 70], [[0, 0], 0], [[], 0]]) {
     const { g, ids } = party('hatke');
     say(g, ids[0], junk(g)); g.act(ids[0], { t: 'keep', r: 1 });
-    assert.ok(say(g, ids[0], 'another').bad, 'kept answers are locked');
     g.advance(Date.now());
     assert.equal(g.s.phase, 'vote');
     votes.forEach((d, i) => g.act(ids[i + 1], { t: 'vote', r: 1, id: ids[0], d }));

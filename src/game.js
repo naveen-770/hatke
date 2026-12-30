@@ -332,7 +332,7 @@ export class Game {
     const now = Date.now();
     if (s.phase === 'ask') {
       const here = this.here();
-      if (here.length && here.every((id) => s.g.answers[id] && !s.g.answers[id].draft)) s.deadline = Math.min(s.deadline, now + 900 - GRACE);
+      if (here.length && here.every((id) => s.g.answers[id] && !s.g.answers[id].draft && !s.g.typed?.[id]?.edit)) s.deadline = Math.min(s.deadline, now + 900 - GRACE);
     } else if (s.phase === 'vote') {
       const here = this.here();
       if (here.length && here.every((id) => s.g.pending.every((x) => x.pid === id || x.v[id] !== undefined))) s.deadline = Math.min(s.deadline, now + 300);
@@ -390,9 +390,10 @@ export class Game {
     if (m.r !== g.round || this.stale(m) || typeof m.text !== 'string') return;
     const t = text(m.text, MAX_TEXT);
     g.typed ||= {};
-    if (t) g.typed[pid] = { text: t, dbl: !!m.dbl, turn: g.turn };
+    const held = !!g.typed[pid]?.edit, edit = !!m.edit && s.phase === 'ask'; // edit: changing an answer already sent
+    if (t || edit) g.typed[pid] = { text: t, dbl: !!m.dbl, turn: g.turn, edit };
     else delete g.typed[pid];
-    return { save: true };
+    return held && !edit ? { changed: true } : { save: true }; // no longer changing it: the round may end early again
   }
 
   // Time is up: what is still in a player's box goes through the same path as the Send button.
@@ -404,7 +405,7 @@ export class Game {
     let drafts = false;
     for (const [pid, x] of typed) {
       const a = g.answers[pid];
-      if (!s.players[pid] || (a && (!a.draft || a.text === x.text))) continue;
+      if (!x.text || !s.players[pid] || (a && ((!a.draft && !x.edit) || a.text === x.text))) continue;
       const res = this.answer(pid, { r: g.round, v: g.swaps, text: x.text, dbl: x.dbl }, now, true);
       if (res.toast) this.notes.push({ pid, msg: res.toast, bad: !!res.bad });
       else drafts ||= !!g.answers[pid].draft;
@@ -421,7 +422,10 @@ export class Game {
     const t = text(m.text, MAX_TEXT);
     if (!t || (g.mode !== 'ulta' && clean(t).length < 2)) return { toast: 'Type an answer first.', bad: true };
     const old = g.answers[pid];
-    if (old && !old.draft) return { toast: 'Your answer is locked.', bad: true };
+    if (old && !old.draft && old.text === t) { // sent again unchanged: only 2x can differ, and nothing is checked twice
+      if (g.mode === 'hatke') old.dbl = !!m.dbl && g.round < g.total && !g.doubled[pid];
+      return { changed: true };
+    }
     const ans = { text: t };
     if (g.mode !== 'ulta') {
       const a = matchAnswer(this.q, t);
