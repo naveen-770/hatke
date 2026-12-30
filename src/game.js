@@ -237,7 +237,7 @@ export class Game {
   // Every question this game can still ask in this room. A question asked once, in any game, never comes back.
   unasked(mode) {
     const done = new Set(this.s.done);
-    return (mode === 'ulta' ? ULTA : BANK).filter((q) => !done.has(q.k) && (mode !== 'bomb' || q.answers.length >= 30));
+    return (mode === 'ulta' ? ULTA : BANK).filter((q) => !done.has(q.k) && (mode !== 'bomb' || q.size >= 30));
   }
   // Returns null when the room has played them all. "skip" holds ids already on offer.
   question(mode, skip = []) {

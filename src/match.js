@@ -62,23 +62,30 @@ export function parseBank(text) {
   const out = [];
   for (let i = 0; i < lines.length; i += 5) {
     const [pack, q] = lines[i].slice(1).split('|');
-    const answers = [];
-    const seen = new Set();
-    for (let t = 0; t < 4; t++) {
-      for (const item of lines[i + 1 + t].split(';')) {
-        const names = item.split('=').map((x) => x.trim()).filter(Boolean);
-        if (!names.length) continue;
-        const keys = names.map(fold);
-        if (seen.has(keys[0])) continue;
-        keys.forEach((k) => seen.add(k));
-        // heads wait until a question is played: Cloudflare limits the work done at start-up.
-        let h;
-        answers.push({ name: names[0], tier: t, keys, get heads() { return h ??= names.flatMap(heads); } });
-      }
-    }
-    out.push({ id: q, pack, q, answers });
+    const tiers = lines.slice(i + 1, i + 5);
+    // The answers are read when a question is first used: Cloudflare limits the work done at start-up.
+    let list;
+    const size = tiers.join(';').split(';').length;
+    out.push({ id: q, pack, q, size, get answers() { return list ??= parseAnswers(tiers); } });
   }
   return out;
+}
+
+function parseAnswers(tiers) {
+  const answers = [];
+  const seen = new Set();
+  tiers.forEach((line, tier) => {
+    for (const item of line.split(';')) {
+      const names = item.split('=').map((x) => x.trim()).filter(Boolean);
+      if (!names.length) continue;
+      const keys = names.map(fold);
+      if (seen.has(keys[0])) continue;
+      keys.forEach((k) => seen.add(k));
+      let h;
+      answers.push({ name: names[0], tier, keys, get heads() { return h ??= names.flatMap(heads); } });
+    }
+  });
+  return answers;
 }
 
 // A short, stable key per question, so phones can remember what they have played.
