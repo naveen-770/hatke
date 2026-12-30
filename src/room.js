@@ -3,6 +3,8 @@ import { Game, MAX_PLAYERS } from './game.js';
 import { Judge } from './judge.js';
 
 const IDLE = 6 * 3600e3;
+// Messages do not wait for the disk, which can take a second. If the server crashed right then, the last moment of play could be lost.
+const FAST = { allowUnconfirmed: true };
 
 // One Room per party. It holds the sockets, saves the state and wakes itself for timers.
 export class Room extends DurableObject {
@@ -41,6 +43,7 @@ export class Room extends DurableObject {
       this.game = new Game(Game.fresh(url.searchParams.get('code')));
       if (url.searchParams.has('noai')) this.game.s.noai = true; // load tests must not use up the day's AI checks
       await this.save();
+      await this.ctx.storage.sync(); // a new room is safely on disk before anyone gets its code
       return new Response('ok');
     }
     const [client, server] = Object.values(new WebSocketPair());
@@ -120,7 +123,7 @@ export class Room extends DurableObject {
     }
     this.dispatch();
     if (res.changed) await this.commit();
-    else if (res.save) await this.ctx.storage.put('s', this.game.s); // nothing to show anyone
+    else if (res.save) await this.ctx.storage.put('s', this.game.s, FAST); // nothing to show anyone
   }
 
   // Tells the phones when the TV starts or stops making the sound.
@@ -181,8 +184,8 @@ export class Room extends DurableObject {
 
   async save() {
     const next = this.game.nextWake() ?? Date.now() + IDLE;
-    this.ctx.storage.put('s', this.game.s);
-    await this.ctx.storage.setAlarm(Math.max(next, Date.now() + 1));
+    this.ctx.storage.put('s', this.game.s, FAST);
+    await this.ctx.storage.setAlarm(Math.max(next, Date.now() + 1), FAST);
   }
 
   send(ws, o) { try { ws.send(JSON.stringify(o)); } catch { /* socket already closed */ } }

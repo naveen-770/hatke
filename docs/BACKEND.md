@@ -35,7 +35,7 @@ There is no separate database and there are no secret keys. The AI is reached th
 
 - `POST /api/new` picks a free four-letter code and creates the room.
 - `/ws/CODE` opens the WebSocket. The Worker finds the room with `env.ROOM.idFromName(code)`, so the same code always reaches the same Durable Object.
-- After every change, the room saves its whole state under one key (`s`) and sends each screen its own view.
+- After every change, the room saves its whole state under one key (`s`) and sends each screen its own view. The message does not wait for the save to reach the disk, so a slow save does not slow the game. If the server crashed at that moment, the last second or so of play could be lost.
 - Timers use the Durable Object alarm. `nextWake()` in `game.js` says when the next thing should happen.
 - WebSocket hibernation lets a quiet room sleep without dropping anyone.
 - A room is deleted after 6 hours without activity, once nobody is connected.
