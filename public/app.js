@@ -378,7 +378,7 @@ const screens = {
     if (S.mode === 'team') { const [a, b] = S.teamScore; head = a === b ? 'Barabari!' : a > b ? 'Blue team wins!' : 'Yellow team wins!'; }
     else { if (!ps.length) return '<div class="center"><h2 class="big">Sab chale gaye!</h2><p>Everyone has left the room.</p></div>'; const top = S.mode === 'bomb' ? ps.slice(0, 1) : ps.filter((p) => p.score === ps[0].score); head = top.length > 1 ? 'It is a tie!' : top[0].id === S.me ? 'You win!' : `${esc(top[0].name)} wins!`; }
     return `<div class="stackv" style="--T:${SUSPENSE(S)}s"><h2 class="big late" style="text-align:center;color:var(--yel)">${head}</h2>${S.mode === 'team' ? teams() : S.mode === 'bomb' && S.winner ? `<p class="dim late" style="text-align:center">${S.players.filter((p) => p.lives).length > 1 ? 'No new questions left, so most lives wins' : 'Last one standing wins'}, whatever the points say.</p>` : ''}
-      ${podium(ps)}<ul class="rows one">${(S.mode === 'team' ? ps : ps.slice(3)).map((p, i) => `<li class="r ${S.mode === 'team' ? 't' + p.team : ''}" style="--i:${i + 8}"><span class="av">${AV[p.av]}</span><div><b>${esc(p.name)}</b></div><span class="pts">${p.score}</span></li>`).join('')}</ul>${emoRow()}${overFoot()}</div>`;
+      ${podium(ps)}<ul class="rows one">${(S.mode === 'team' ? ps : ps.slice(3)).map((p, i) => `<li class="r ${S.mode === 'team' ? 't' + p.team : ''}" style="--i:${i + 8}"><span class="av">${AV[p.av]}</span><div><b>${esc(p.name)}</b></div><span class="pts">${p.score}</span></li>`).join('')}</ul>${awards()}${emoRow()}${overFoot()}</div>`;
   },
 };
 // The well: everyone jumps in, and the rarer the answer, the deeper they sink.
@@ -403,6 +403,11 @@ const well = (rows, T, t) => {
     const d = depthOf(r), ok = d !== 9;
     return `<span class="dv ${ok ? '' : 'flop'} ${ok && r.tier === 3 ? 'gem' : ''} ${t === undefined ? '' : 't' + t} ${r.pid === S.me ? 'me' : ''}" style="left:${((i + 0.5) / rows.length) * 100}%;top:${d}%;--t:${sink(d).toFixed(2)}s"><i>${AV[P(r.pid).av]}</i><small>${nm(r.pid)}</small>${tv ? `<em>${esc(r.text)}</em><b class="late">${r.pts > 0 ? '+' : ''}${r.pts}</b>` : ''}</span>`;
   }).join('')}</div></div>`;
+};
+// Left out for anyone who has since left the room.
+const awards = () => {
+  const list = (S.awards || []).map((x) => ({ ...x, pids: x.pids.filter((id) => S.players.some((p) => p.id === id)) })).filter((x) => x.pids.length);
+  return list.length ? `<div class="awards late">${list.map((x) => `<div class="note"><b>${x.title}</b><p>${x.pids.map((id) => nm(id)).join(', ')}</p><small>${x.n} ${x.why}</small></div>`).join('')}</div>` : '';
 };
 const overFoot = () => (S.canHost ? '<div class="foot stackv"><button class="btn" data-a="start">Play again</button><button class="btn alt" data-a="lobby">Change the game</button></div>' : S.me ? '<p class="dim" style="text-align:center">Waiting for the host to start another</p>' : '');
 // Ulta Hatke with two players: one result for both.

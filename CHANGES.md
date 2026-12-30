@@ -18,6 +18,15 @@ Grouped by date, then by feature. New changes go under their date, newest first.
 ### Questions about our friend group (branch `chirag`, not merged yet)
 - Added 12 Ulta Hatke prompts, such as "Who's always late?", mixed in with the rest (342 in all).
 
+### Awards at the end of each game (branch `chirag`, not merged yet)
+
+- The final screen, on phones and TV, now gives titles below the scores:
+  - Hatke and Team Dive: 🦄 Most Hatke (most rare answers), 🐒 Copycat (most answers someone else also gave).
+  - Ulta Hatke: 🧠 Ek Dimaag (most matches), 🛸 Alag Duniya (matched nobody most often).
+  - Sutli Bomb: 💣 Bomb Magnet (most bombs burst on them), 🤥 Jhootha (called out by friends most).
+- A title is left out if nobody earned it, if everyone would get it, or if more than three people tie.
+- Counted for one game at a time, not the whole night.
+
 ### More time to answer (branch `chirag`, not merged yet)
 
 - Time to answer each question is now 40 seconds by default (was 25).

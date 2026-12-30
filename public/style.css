@@ -176,6 +176,7 @@ body.hot .q{background:var(--dark);color:var(--yel)}
 .podium.team .garland{position:static;margin:0;width:90px}.podium.team .blk{height:56px;font-size:34px}
 @keyframes dive{from{top:-14%}}
 .note{background:var(--deep);border-radius:14px;padding:12px 14px}
+.awards{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;text-align:center}.awards p{margin:4px 0;font-weight:800}
 .note b{color:var(--yel)}
 .how{background:var(--paper);color:var(--dark);border-radius:18px;padding:16px 18px;text-align:left;scroll-margin-bottom:110px;width:100%;max-width:560px;justify-self:center}
 .how h3{margin:0 0 10px;font:400 28px/1.05 Modak,Mukta,sans-serif}
