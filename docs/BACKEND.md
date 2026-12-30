@@ -63,7 +63,7 @@ Messages are JSON, with the type in `t`.
 | `snd` | Sent by the TV: whether its sound is on |
 | `set`, `team`, `start`, `lobby`, `next`, `swap`, `kick`, `leave` | Room and host controls |
 | `answer`, `keep`, `vote` | Answer, ask for a friends' vote, vote |
-| `typing` | What is in the box but not sent. If time runs out, the room sends it as the answer. Nobody else is shown it |
+| `typing` | What is in the box but not sent. If time runs out, the room sends it as the answer. With `edit`, the player is changing a sent answer, and the round does not end early. Nobody else is shown it |
 | `jhooth`, `card`, `phoonk`, `cat` | Sutli Bomb: challenge, use a card, shorten the fuse, pick a category |
 | `emo` | Send a reaction |
 

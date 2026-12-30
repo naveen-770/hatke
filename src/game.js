@@ -8,6 +8,15 @@ const MODES = ['hatke', 'bomb', 'ulta', 'team'];
 const CARDS = ['reverse', 'skip', 'throw'];
 const GRACE = 600;
 const MAX_TEXT = 80;
+// [counted as, title, what the number means]
+const AWARDS = [
+  ['rare', '🦄 Most Hatke', 'rare answers'],
+  ['clash', '🐒 Copycat', 'answers someone else also gave'],
+  ['match', '🧠 Ek Dimaag', 'matches with friends'],
+  ['alone', '🛸 Alag Duniya', 'times matched nobody'],
+  ['burst', '💣 Bomb Magnet', 'bombs burst on them'],
+  ['jhooth', '🤥 Jhootha', 'times called out'],
+];
 const RETRY = 8000; // time to try again after "not on our list"
 const MAX_USED = 1200;
 const SWAPS = 3; // times per game the host can change a question nobody likes
@@ -47,7 +56,7 @@ export class Game {
   static fresh(code) {
     return {
       code, host: null, phase: 'lobby', deadline: null, touched: Date.now(), seq: 1, players: {}, used: [], done: [], g: null,
-      set: { mode: 'hatke', rounds: 7, secs: 25, packs: [...PACKS], penalty: 'off' },
+      set: { mode: 'hatke', rounds: 7, secs: 40, packs: [...PACKS], penalty: 'off' },
     };
   }
 
@@ -138,6 +147,8 @@ export class Game {
     if (g?.mode === 'bomb' && g.start && g.round <= 1 && ['intro', 'get', 'bomb'].includes(s.phase) && !g.order.includes(p.id)) {
       g.order.push(p.id); g.lives[p.id] = g.start; g.cards[p.id] = pick(CARDS);
     }
+    // A refreshed page is no longer changing its answer. One that only lost its connection says so again.
+    if (g?.typed?.[p.id]?.edit) delete g.typed[p.id];
     this.remember(m.seen);
     return { pid: p.id };
   }
@@ -228,7 +239,7 @@ export class Game {
     const t = this.s.set;
     if (MODES.includes(x.mode)) t.mode = x.mode;
     if ([5, 7, 10].includes(x.rounds)) t.rounds = x.rounds;
-    if ([15, 25, 40].includes(x.secs)) t.secs = x.secs;
+    if ([40, 60, 90].includes(x.secs)) t.secs = x.secs;
     if (['off', 'dare', 'sip'].includes(x.penalty)) t.penalty = x.penalty;
     if (Array.isArray(x.packs)) { const p = PACKS.filter((k) => x.packs.includes(k)); if (p.length) t.packs = p; }
   }
@@ -332,7 +343,7 @@ export class Game {
     const now = Date.now();
     if (s.phase === 'ask') {
       const here = this.here();
-      if (here.length && here.every((id) => s.g.answers[id] && !s.g.answers[id].draft)) s.deadline = Math.min(s.deadline, now + 900 - GRACE);
+      if (here.length && here.every((id) => s.g.answers[id] && !s.g.answers[id].draft && !s.g.typed?.[id]?.edit)) s.deadline = Math.min(s.deadline, now + 900 - GRACE);
     } else if (s.phase === 'vote') {
       const here = this.here();
       if (here.length && here.every((id) => s.g.pending.every((x) => x.pid === id || x.v[id] !== undefined))) s.deadline = Math.min(s.deadline, now + 300);
@@ -390,9 +401,10 @@ export class Game {
     if (m.r !== g.round || this.stale(m) || typeof m.text !== 'string') return;
     const t = text(m.text, MAX_TEXT);
     g.typed ||= {};
-    if (t) g.typed[pid] = { text: t, dbl: !!m.dbl, turn: g.turn };
+    const held = !!g.typed[pid]?.edit, edit = !!m.edit && s.phase === 'ask'; // edit: changing an answer already sent
+    if (t || edit) g.typed[pid] = { text: t, dbl: !!m.dbl, turn: g.turn, edit };
     else delete g.typed[pid];
-    return { save: true };
+    return held && !edit ? { changed: true } : { save: true }; // no longer changing it: the round may end early again
   }
 
   // Time is up: what is still in a player's box goes through the same path as the Send button.
@@ -404,7 +416,7 @@ export class Game {
     let drafts = false;
     for (const [pid, x] of typed) {
       const a = g.answers[pid];
-      if (!s.players[pid] || (a && (!a.draft || a.text === x.text))) continue;
+      if (!x.text || !s.players[pid] || (a && ((!a.draft && !x.edit) || a.text === x.text))) continue;
       const res = this.answer(pid, { r: g.round, v: g.swaps, text: x.text, dbl: x.dbl }, now, true);
       if (res.toast) this.notes.push({ pid, msg: res.toast, bad: !!res.bad });
       else drafts ||= !!g.answers[pid].draft;
@@ -421,7 +433,10 @@ export class Game {
     const t = text(m.text, MAX_TEXT);
     if (!t || (g.mode !== 'ulta' && clean(t).length < 2)) return { toast: 'Type an answer first.', bad: true };
     const old = g.answers[pid];
-    if (old && !old.draft) return { toast: 'Your answer is locked.', bad: true };
+    if (old && !old.draft && old.text === t) { // sent again unchanged: only 2x can differ, and nothing is checked twice
+      if (g.mode === 'hatke') old.dbl = !!m.dbl && g.round < g.total && !g.doubled[pid];
+      return { changed: true };
+    }
     const ans = { text: t };
     if (g.mode !== 'ulta') {
       const a = matchAnswer(this.q, t);
@@ -573,7 +588,14 @@ export class Game {
       const deep = this.q.answers.filter((a) => a.tier >= 2 && !said.has(a.name));
       g.result.missed = shuffle(deep.slice()).slice(0, 4).sort((a, b) => a.tier - b.tier).map((a) => a.name);
     }
-    for (const r of rows) s.players[r.pid].score += r.pts;
+    for (const r of rows) {
+      s.players[r.pid].score += r.pts;
+      if (g.mode === 'ulta') {
+        if (ids.length < 2) continue;
+        if (r.n > 1) this.count(r.pid, 'match', r.n - 1); else this.count(r.pid, 'alone');
+      } else if (r.clash) this.count(r.pid, 'clash');
+      else if (r.pts > 0 && r.tier >= 2) this.count(r.pid, 'rare');
+    }
     rows.sort((a, b) => a.pts - b.pts);
     const low = rows.length ? rows.filter((r) => r.pts === rows[0].pts) : [];
     if (low.length && low.length < rows.length) g.result.penalty = this.penalty(pick(low).pid);
@@ -590,7 +612,25 @@ export class Game {
     const s = this.s;
     s.phase = 'over';
     s.deadline = null;
+    s.g.awards = this.awards();
     if (s.g.mode === 'bomb') s.g.winner = this.alive().sort((a, b) => s.g.lives[b] - s.g.lives[a] || s.players[b].score - s.players[a].score)[0] || null;
+  }
+
+  count(pid, key, n = 1) {
+    const all = (this.s.g.stats ||= {});
+    const mine = (all[pid] ||= {});
+    mine[key] = (mine[key] || 0) + n;
+  }
+
+  // Titles for the last screen. One that nobody earned, or that most of the room would share, is left out.
+  awards() {
+    const ids = this.ids().filter((id) => this.s.players[id]);
+    return AWARDS.flatMap(([key, title, why]) => {
+      const n = (id) => this.s.g.stats?.[id]?.[key] || 0;
+      const top = Math.max(0, ...ids.map(n));
+      const pids = ids.filter((id) => n(id) === top);
+      return top && pids.length < ids.length && pids.length <= 3 ? [{ title, why, n: top, pids }] : [];
+    });
   }
 
   // ---------- Sutli Bomb ----------
@@ -747,6 +787,7 @@ export class Game {
     if (l.no.length * 2 >= jury && g.lives[l.pid] > 0) {
       g.said = g.said.filter((x) => x.name !== l.name);
       g.rejected.push(l.name);
+      this.count(l.pid, 'jhooth');
       s.players[l.pid].score -= 10;
       g.last = { pid: l.pid, name: l.name, busted: true, known: true, no: [] };
       this.pass(l.pid, now, 4500);
@@ -787,6 +828,7 @@ export class Game {
     const g = s.g;
     const v = g.holder;
     g.lives[v]--;
+    this.count(v, 'burst');
     g.boom = { pid: v, out: g.lives[v] <= 0, penalty: this.penalty(v) };
     const known = new Set(g.said.map((x) => x.name));
     g.boom.missed = shuffle(this.q.answers.filter((a) => a.tier < 3 && !known.has(a.name)).slice()).slice(0, 4).map((a) => a.name);
@@ -821,7 +863,7 @@ export class Game {
       });
       if (s.phase === 'boom') out.boom = g.boom;
       if (s.phase === 'pick') { out.picker = g.picker; out.options = g.options.map((id) => { return { text: byId(id).q }; }); }
-      if (s.phase === 'over') out.winner = g.winner;
+      if (s.phase === 'over') Object.assign(out, { winner: g.winner, awards: g.awards });
       return out;
     }
     out.teamScore = g.teamScore;
@@ -835,6 +877,7 @@ export class Game {
     if (s.phase === 'vote') out.pending = g.pending.map((x) => ({ pid: x.pid, text: x.text, n: Object.keys(x.v).length, my: pid ? x.v[pid] ?? null : null }));
     if (s.phase === 'vote') out.mult = g.round === g.total ? 3 : 1;
     if (s.phase === 'reveal') out.result = g.result;
+    if (s.phase === 'over') out.awards = g.awards;
     // Two players in Ulta Hatke always score the same, so they get one shared result instead of a tie.
     const two = this.ids().map((id) => s.players[id].score);
     if (s.phase === 'over' && g.mode === 'ulta' && two.length === 2 && two[0] === two[1]) out.matched = g.matched || 0;

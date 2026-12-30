@@ -49,7 +49,7 @@ function saw(k) {
   store.set('hatke-seen' + slot, seen);
 }
 
-let ws, S = null, prev = null, joined = false, dead = null, tries = 0, lastPong = 0, offset = 0, bestRtt = 1e9, dbl = false, throwing = false, armed = 0, sending = 0;
+let ws, S = null, prev = null, joined = false, dead = null, tries = 0, lastPong = 0, offset = 0, bestRtt = 1e9, dbl = false, throwing = false, armed = 0, sending = 0, editing = false;
 let phaseAt = 0, phaseMs = 16000, flight = null, sheet = null;
 const at = {}; // when each player joined or answered, so their hop plays once
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -180,7 +180,7 @@ function apply(s) {
   if (sheet && s.phase !== 'lobby') $('menu').close();
   if (me) saw(s.q?.k);
   if (fresh) {
-    throwing = false; dbl = !!s.mine?.dbl; sending = 0; armed = 0;
+    throwing = false; dbl = !!s.mine?.dbl; sending = 0; armed = 0; editing = false;
     if (swapped) toast('New question!');
     if (['ask', 'get', 'lobby', 'reveal', 'boom', 'over'].includes(s.phase)) say.value = '';
     if (s.phase === 'ask') tone(520, 0.12, 'triangle', 0.12, 780);
@@ -273,7 +273,7 @@ const big = () => innerWidth >= 900 && innerHeight >= 500 && !matchMedia('(point
 const PEN = { off: 'no penalty', dare: 'dares', sip: 'sips' };
 const setLine = () => [S.set.mode === 'bomb' ? '' : `${S.set.rounds} questions, ${S.set.secs} sec`, S.set.mode === 'ulta' ? '' : S.set.packs.length === Object.keys(PACK).length ? 'all topics' : `${S.set.packs.length} topics`, PEN[S.set.penalty]].filter(Boolean).join(', ');
 const setSheet = () => `<h2>Settings</h2><div class="set">${S.canHost ? '' : '<p class="dim">Only the host can change these.</p>'}
-  ${S.set.mode === 'bomb' ? '' : `<div><h3>Questions</h3>${seg('rounds', [[5, '5'], [7, '7'], [10, '10']])}</div><div><h3>Time to answer</h3>${seg('secs', [[15, '15 sec'], [25, '25 sec'], [40, '40 sec']])}</div>`}
+  ${S.set.mode === 'bomb' ? '' : `<div><h3>Questions</h3>${seg('rounds', [[5, '5'], [7, '7'], [10, '10']])}</div><div><h3>Time to answer</h3>${seg('secs', [[40, '40 sec'], [60, '1 min'], [90, '90 sec']])}</div>`}
   ${S.set.mode === 'ulta' ? '' : `<div><h3>Topics</h3><div class="seg">${Object.entries(PACK).map(([k, l]) => `<button data-a="pack" data-v="${k}" aria-pressed="${S.set.packs.includes(k)}" ${S.canHost ? '' : 'disabled'}>${l}</button>`).join('')}</div></div>`}
   <div><h3>Penalty for the round's loser</h3>${seg('penalty', [['off', 'None'], ['dare', 'Dare'], ['sip', 'Sip or paani']])}</div><button class="btn" data-a="close">Done</button></div>`;
 // Host only. It takes two taps, so nobody changes a question by accident.
@@ -316,7 +316,7 @@ const screens = {
       ${swapBtn()}
       ${m?.checking ? `<div class="said ai" role="status"><p>AI is checking<i></i><i></i><i></i></p><b>${esc(m.text)}</b></div>`
     : m?.draft ? `<div class="said try"><p>${m.why ? `AI says no: ${esc(m.why)}` : 'Not on our list. Check it, or type another:'}</p><b>${esc(m.text)}</b><div class="row"><button data-a="retry">Try again</button><button data-a="keep">${S.players.filter((p) => p.on).length > 1 ? 'Ask friends to vote' : 'Skip this one'}</button></div></div>`
-    : m ? `<div class="said"><p>${m.unknown ? 'Your friends will vote on this' : `${m.ai ? 'AI says yes! ' : ''}Locked in${m.dbl ? ' with 2x' : ''}`}</p><b>${esc(m.name || m.text)}</b></div>` : ''}
+    : m ? `<div class="said"><p>${m.unknown ? 'Your friends will vote on this' : `${m.ai ? 'AI says yes! ' : ''}Locked in${m.dbl ? ' with 2x' : ''}`}</p><b>${esc(m.name || m.text)}</b>${editing ? '<p>Type the new one and tap Send</p>' : ''}<div class="row"><button data-a="${editing ? 'unchange' : 'change'}">${editing ? 'Keep this one' : 'Change answer'}</button></div></div>` : ''}
       ${S.mates?.length ? `<div class="note"><b>Your team said</b><br>${S.mates.map((x) => `${esc(P(x.id).name)}: ${esc(x.text)}`).join('<br>')}</div>` : ''}
       <div class="wait">${tv ? '<p class="tell">Type your answer on your phone</p>' : ''}<p>${done} of ${S.players.filter((p) => p.on || p.done).length} answered</p>${edge()}</div></div>`;
   },
@@ -378,7 +378,7 @@ const screens = {
     if (S.mode === 'team') { const [a, b] = S.teamScore; head = a === b ? 'Barabari!' : a > b ? 'Blue team wins!' : 'Yellow team wins!'; }
     else { if (!ps.length) return '<div class="center"><h2 class="big">Sab chale gaye!</h2><p>Everyone has left the room.</p></div>'; const top = S.mode === 'bomb' ? ps.slice(0, 1) : ps.filter((p) => p.score === ps[0].score); head = top.length > 1 ? 'It is a tie!' : top[0].id === S.me ? 'You win!' : `${esc(top[0].name)} wins!`; }
     return `<div class="stackv" style="--T:${SUSPENSE(S)}s"><h2 class="big late" style="text-align:center;color:var(--yel)">${head}</h2>${S.mode === 'team' ? teams() : S.mode === 'bomb' && S.winner ? `<p class="dim late" style="text-align:center">${S.players.filter((p) => p.lives).length > 1 ? 'No new questions left, so most lives wins' : 'Last one standing wins'}, whatever the points say.</p>` : ''}
-      ${podium(ps)}<ul class="rows one">${(S.mode === 'team' ? ps : ps.slice(3)).map((p, i) => `<li class="r ${S.mode === 'team' ? 't' + p.team : ''}" style="--i:${i + 8}"><span class="av">${AV[p.av]}</span><div><b>${esc(p.name)}</b></div><span class="pts">${p.score}</span></li>`).join('')}</ul>${emoRow()}${overFoot()}</div>`;
+      ${podium(ps)}<ul class="rows one">${(S.mode === 'team' ? ps : ps.slice(3)).map((p, i) => `<li class="r ${S.mode === 'team' ? 't' + p.team : ''}" style="--i:${i + 8}"><span class="av">${AV[p.av]}</span><div><b>${esc(p.name)}</b></div><span class="pts">${p.score}</span></li>`).join('')}</ul>${awards()}${emoRow()}${overFoot()}</div>`;
   },
 };
 // The well: everyone jumps in, and the rarer the answer, the deeper they sink.
@@ -403,6 +403,11 @@ const well = (rows, T, t) => {
     const d = depthOf(r), ok = d !== 9;
     return `<span class="dv ${ok ? '' : 'flop'} ${ok && r.tier === 3 ? 'gem' : ''} ${t === undefined ? '' : 't' + t} ${r.pid === S.me ? 'me' : ''}" style="left:${((i + 0.5) / rows.length) * 100}%;top:${d}%;--t:${sink(d).toFixed(2)}s"><i>${AV[P(r.pid).av]}</i><small>${nm(r.pid)}</small>${tv ? `<em>${esc(r.text)}</em><b class="late">${r.pts > 0 ? '+' : ''}${r.pts}</b>` : ''}</span>`;
   }).join('')}</div></div>`;
+};
+// Left out for anyone who has since left the room.
+const awards = () => {
+  const list = (S.awards || []).map((x) => ({ ...x, pids: x.pids.filter((id) => S.players.some((p) => p.id === id)) })).filter((x) => x.pids.length);
+  return list.length ? `<div class="awards late">${list.map((x) => `<div class="note"><b>${x.title}</b><p>${x.pids.map((id) => nm(id)).join(', ')}</p><small>${x.n} ${x.why}</small></div>`).join('')}</div>` : '';
 };
 const overFoot = () => (S.canHost ? '<div class="foot stackv"><button class="btn" data-a="start">Play again</button><button class="btn alt" data-a="lobby">Change the game</button></div>' : S.me ? '<p class="dim" style="text-align:center">Waiting for the host to start another</p>' : '');
 // Ulta Hatke with two players: one result for both.
@@ -468,16 +473,22 @@ function render() {
   const early = S?.phase === 'reveal' && performance.now() - phaseAt < diveSecs(S) * 1000 - 20 ? S.result.rows.find((r) => r.pid === S.me)?.pts || 0 : 0;
   $('vol').hidden = !(tv && S);
   if (S) { $('menuBtn').textContent = S.code; $('mine').textContent = me && S.phase !== 'lobby' && S.mode !== 'bomb' ? `${me.score - early} pts` : ''; }
+  box();
+  clock();
+  typingSoon(); // the bomb may have just landed on someone who had a word ready
+}
+
+// The answer box and its 2x button: shown while there is something to type.
+function box() {
+  const me = S?.me && P(S.me);
   const bomb = S?.phase === 'bomb';
   document.body.classList.toggle('hot', !!(bomb && S.me && S.holder === S.me));
-  const show = !!me && ((S.phase === 'ask' && (!S.mine || S.mine.draft)) || (['bomb', 'get'].includes(S.phase) && me.lives > 0));
+  const show = !!me && ((S.phase === 'ask' && (!S.mine || S.mine.draft || editing)) || (['bomb', 'get'].includes(S.phase) && me.lives > 0));
   composer.hidden = !show;
   $('dbl').hidden = !(show && S.phase === 'ask' && S.canDouble);
   $('dbl').setAttribute('aria-pressed', dbl);
   say.placeholder = bomb ? (S.holder === S.me ? 'Jaldi!' : 'Keep one ready') : S?.phase === 'get' ? 'Think of one' : 'Type your answer';
   if (!show && document.activeElement === say) say.blur();
-  clock();
-  typingSoon(); // the bomb may have just landed on someone who had a word ready
 }
 
 // What is typed but not sent also goes to the room, which sends it for you if time runs out.
@@ -485,7 +496,7 @@ let typed = '', typingT = 0;
 function typingNow() {
   typingT = 0;
   if (!S?.me || composer.hidden || ws?.readyState !== 1 || !(S.phase === 'ask' || (S.phase === 'bomb' && S.holder === S.me))) return;
-  const msg = JSON.stringify({ t: 'typing', r: S.round, v: S.swaps, turn: S.turn, text: say.value.trim(), dbl });
+  const msg = JSON.stringify({ t: 'typing', r: S.round, v: S.swaps, turn: S.turn, text: say.value.trim(), dbl, edit: editing });
   if (msg !== typed) ws.send(typed = msg);
 }
 const typingSoon = () => { typingT ||= setTimeout(typingNow, 200); };
@@ -617,6 +628,8 @@ const actions = {
   start() { tx({ t: 'start' }); }, lobby() { $('menu').close(); tx({ t: 'lobby' }); },
   next() { tx({ t: 'next', ...drawn }); },
   vote(b) { tx({ t: 'vote', r: drawn.r, id: b.dataset.id, d: +b.dataset.d }); },
+  change() { editing = true; say.value = S.mine.text; render(); box(); say.focus(); say.select(); typingSoon(); },
+  unchange() { say.value = ''; editing = false; clearTimeout(typingT); typingT = 0; tx({ t: 'typing', r: S.round, v: S.swaps, text: '' }); render(); box(); },
   retry() { say.focus(); say.select(); }, keep() { tx({ t: 'keep', r: S.round, v: S.swaps, dbl }); },
   swap() {
     if (armed) { clearTimeout(armed); armed = 0; tx({ t: 'swap', r: drawn.r, v: drawn.v }); }
@@ -645,6 +658,7 @@ composer.addEventListener('submit', (e) => {
   if (S.phase === 'get' || (S.phase === 'bomb' && S.holder !== S.me)) return toast('Wait for the bomb!');
   sending = Date.now();
   tx({ t: 'answer', r: S.round, v: S.swaps, text, dbl });
+  if (editing) { editing = false; clearTimeout(typingT); typingT = 0; render(); box(); }
 });
 main.addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; if (e.target.id === 'code') doJoinCode(); if (e.target.id === 'name' && room) enter(); });
 
@@ -653,6 +667,7 @@ const vv = window.visualViewport;
 if (vv) { const fit = () => { if (vv.scale > 1.01) return; document.body.style.height = vv.height + 'px'; scrollTo(0, 0); }; vv.addEventListener('resize', fit); fit(); }
 
 document.addEventListener('fullscreenchange', () => { if (tv) render(); });
+if (tv) document.fonts?.addEventListener('loadingdone', () => render()); // text changes height when its font arrives, so fit the page again
 let wide = big(); addEventListener('resize', () => { if (S) { render(); setTimeout(render, 150); } if (!S && wide !== big()) { wide = big(); saveMe(); render(); } });
 
 if (tv && room) { joined = true; render(); connect(); keepAwake(); } else render();
