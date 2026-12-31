@@ -1,6 +1,6 @@
 // New Year's Eve: a live clock all day on 31 December, a full-screen final minute, and the midnight show.
 // It hides itself on every other day. ?midnight=70 rehearses it with 70 seconds to go.
-import { ID, song } from './song.js';
+import { COUNTDOWN, MIDNIGHT, song } from './song.js';
 const HOUR = 3600e3, SHOW = 75000;
 const COLS = ['#ff2e63', '#ff7a00', '#ffd500', '#3ddc4b', '#12c9ff', '#8a4dff', '#ff4fd8'];
 // What is said, and when: seconds left, name of the voice clip, words.
@@ -16,7 +16,7 @@ export function newYear({ tv, now, state, audio, level, tx, buzz, toast, changed
   const year = () => (preview ? new Date(Date.now() + 200 * 24 * HOUR).getFullYear() : new Date(target()).getFullYear());
   const left = () => target() - (preview ? Date.now() : now());
   const playing = () => ['ask', 'match', 'vote', 'get', 'pick', 'bomb'].includes(state()?.phase);
-  let mode = '', manual = false, closed = '', was = null, wasPlaying = false, tune = null, tapped = 0, yt = null, chorus = false;
+  let mode = '', manual = false, closed = '', was = null, wasPlaying = false, tune = null, tapped = 0, lead = null, night = null, begun = false, dip = 0;
 
   // ---------- voices ----------
   const clips = new Map(); let wanted = false;
@@ -56,7 +56,7 @@ export function newYear({ tv, now, state, audio, level, tx, buzz, toast, changed
   function rocket(x = 0.08 + Math.random() * 0.84, y = 0.1 + Math.random() * 0.38, name = '') {
     if (calm || !cv || rockets.length > 24) return;
     const H = cv.height; rockets.push({ x: x * cv.width, y: H, ty: y * H, vy: -H * (0.9 + Math.random() * 0.4), c: pickCol(), name });
-    if (mode === 'party' && Math.random() < 0.35) audio()?.K.whistle();
+    if (mode === 'party' && !real() && Math.random() < 0.35) audio()?.K.whistle();
   }
   function pop(r) {
     const kind = Math.floor(Math.random() * 5), n = tv ? 90 : 50, c2 = pickCol(), size = cv.height * (0.28 + Math.random() * 0.24);
@@ -66,7 +66,7 @@ export function newYear({ tv, now, state, audio, level, tx, buzz, toast, changed
       bits.push({ x: r.x, y: r.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, l: 1, d: kind === 3 ? 0.45 : 0.75, c: kind === 3 ? '#ffd98a' : i % 2 ? r.c : c2, w: kind === 4 ? 4 : 2.5, tw: kind === 4 });
     }
     if (r.name) bits.push({ x: r.x, y: r.y, vx: 0, vy: -20, l: 1, d: 0.5, c: '#fff', text: r.name });
-    if (mode === 'party' && at - popAt > 160) { popAt = at; audio()?.K.crack(); }
+    if (mode === 'party' && at - popAt > 160) { popAt = at; audio()?.K.crack(real()); }
   }
   function draw(t) {
     if (!mode) { raf = 0; at = 0; return; }
@@ -119,26 +119,40 @@ export function newYear({ tv, now, state, audio, level, tx, buzz, toast, changed
     buzz([200, 100, 200, 100, 400]);
     for (let i = 0; i < 6; i++) setTimeout(() => rocket((i + 0.5) / 6, 0.15 + (i % 2) * 0.15), i * 60);
     const a = audio(); if (!a) return;
-    if (left() > -3000) { a.K.finale(); speak('hny', 'Happy New Year!'); setTimeout(() => { if (mode === 'party') speak('naya', 'Naya saal mubarak ho!'); }, 4200); } else speak('hny', 'Happy New Year!');
+    const soft = real(); if (left() > -3000) a.K.finale(soft);
+    if (soft) { under(1.5); speak('hny', 'Happy New Year!'); } // the song says the rest
+    else if (left() > -3000) { speak('hny', 'Happy New Year!'); setTimeout(() => { if (mode === 'party') speak('naya', 'Naya saal mubarak ho!'); }, 4200); } else speak('hny', 'Happy New Year!');
+  }
+  // True while a real song plays or is about to. The game's own notes and beeps would clash with it, so they stay off.
+  const real = () => tv && !!(mode === 'final' ? (lead ? lead.live || (!lead.bad && lead.age < 6000) : left() > 45000 || (left() <= 12000 && night?.held)) : night && (night.live || night.held || (!night.bad && night.age < 4000)));
+  // Two songs on the TV: one under the last minute, one from midnight. The second loads first, silently, and waits
+  // paused at its best part, so any ad is over and it starts at once. Only one plays at a time.
+  function songs(ms, show) {
+    if (!night && (show || (ms > 0 && ms <= 90000))) { night = song(MIDNIGHT, level); begun = false; }
+    if (night && !show && (ms > 90000 || ms <= 0)) { night.stop(3); night = null; lead?.stop(); lead = null; }
+    if (!night) return;
+    box.classList.add('song');
+    if (mode !== 'party') { if (night.live && !night.held) night.hold(); }
+    else {
+      lead?.stop(0.5); lead = null;
+      if (!begun && (night.held || night.live)) { begun = true; if (night.held) night.go(); else night.restart(); }
+      night.volume(begun ? (performance.now() < dip ? 0.45 : 1) : 0, 0.6);
+    }
+    if (!lead && mode === 'final' && ms > 12000 && ms <= 60000 && (night.held || ms < 50000)) lead = song(COUNTDOWN, level);
+    // Low under the voices, lower for the count, and gone by midnight, so the next song starts clean.
+    if (lead) { if (mode !== 'final' || !lead.live) lead.volume(0); else if (ms <= 3100) lead.volume(0, 2.8); else lead.volume(ms <= 10500 ? 0.22 : performance.now() < dip ? 0.2 : 0.5, ms <= 10500 ? 0.8 : 0.4); }
   }
   // Music starts as soon as sound is allowed, even if that is after the screen has opened.
   function music() {
-    if (!ID) return;
-    const a = audio(), ms = left(), show = mode === 'final' || mode === 'party';
-    // The TV fetches the song 75 seconds early, silently, so it is ready and any ad has time to finish.
-    if (tv && a && !yt && (show || (ms > 0 && ms <= 75000))) { yt = song(level); chorus = false; }
-    if (yt && !show && (ms > 75000 || ms <= 0)) { yt.stop(); yt = null; }
-    const real = !!yt?.live;
-    if (yt) {
-      if (real && mode === 'party' && !chorus) { chorus = true; yt.chorus(); }
-      yt.volume(!real || !show ? 0 : mode === 'party' ? (ms > -6500 && ms <= 0 ? 0.45 : 1) : ms > 10500 ? 0.35 : 0.15); // under the voices, then all the way up
-      box.classList.add('song');
-    }
-    if (!a || real) { tune?.(); tune = null; return; }
+    const a = audio(), ms = left();
+    if (tv && a) songs(ms, mode === 'final' || mode === 'party');
+    if (!a || real()) { tune?.(); tune = null; return; }
     if (tune) return;
-    if (mode === 'final' && left() > 10500) tune = a.K.music('hatke', () => (left() > 10000 ? 1 - left() / 60000 : null));
-    if (mode === 'party') tune = a.K.party(left() > -3000 ? 1.6 : 0);
+    if (mode === 'final' && ms > 10500) tune = a.K.music('hatke', () => (left() > 10000 ? 1 - left() / 60000 : null));
+    if (mode === 'party') tune = a.K.party(ms > -3000 ? 1.6 : 0);
   }
+  // Turns the song down while someone speaks.
+  function under(secs) { dip = performance.now() + secs * 1000; music(); setTimeout(music, secs * 1000 + 20); }
 
   const two = (n) => String(n).padStart(2, '0');
   const hms = (s, full) => { const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return `${full || h ? `${full ? two(h) : h}:` : ''}${full || h ? two(m) : m}:${two(s % 60)}`; };
@@ -166,14 +180,14 @@ export function newYear({ tv, now, state, audio, level, tx, buzz, toast, changed
     show(want); music(); place(ms);
     if (n !== was) {
       const a = audio(), step = was !== null && was > n && was - n < 5;
-      if (step) for (const [s, name, words] of CALLS) if (was > s && n <= s) { if (!mode) { banner(words); a?.K.chime(); } setTimeout(() => speak(name, words), mode ? 0 : 900); }
+      if (step) for (const [s, name, words] of CALLS) if (was > s && n <= s) { if (!mode) { banner(words); a?.K.chime(); } setTimeout(() => { if (mode) under(name === 'm1' ? 2.6 : 1.3); speak(name, words); }, mode ? 0 : 900); }
       if (mode === 'clock') box.querySelector('.nyhms').innerHTML = hms(n, true).split(':').map((x, i) => `<b style="color:${COLS[i * 2]}">${x}</b>`).join('<em>:</em>');
       if (mode === 'final' && n > 0) {
         const el = box.querySelector('.nyn'); el.textContent = n; box.style.setProperty('--c', COLS[n % 7]); box.classList.toggle('last', n <= 10);
         box.querySelector('.go').style.strokeDashoffset = String(60 - (n <= 10 ? n * 6 : n));
         box.querySelector('.nyh').textContent = HYPE.find(([s]) => n > s)?.[1] || '';
         if (!calm) el.animate([{ transform: `scale(${n <= 10 ? 1.7 : 1.15})`, opacity: n <= 10 ? 0.3 : 1 }, { transform: 'none', opacity: 1 }], { duration: n <= 10 ? 420 : 220, easing: 'cubic-bezier(.2,1.6,.4,1)' });
-        if (n <= 10) { buzz(60); shout(n); if (a) { a.K.count(n); if (n === 10) a.K.rise(10); } } else if (a) { a.K.heart(); a.K.tone(n % 2 ? 900 : 700, 0.04, 'square', 0.08); }
+        if (n <= 10) { buzz(60); shout(n); if (a && !real()) { a.K.count(n); if (n === 10) a.K.rise(10); } } else if (a && !real()) { a.K.heart(); a.K.tone(n % 2 ? 900 : 700, 0.04, 'square', 0.08); }
       }
       was = n;
     }
