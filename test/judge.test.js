@@ -49,7 +49,7 @@ test('slow or down: friends vote, and a late yes still counts', () => {
   assert.equal(g.view(ids[0]).mine.checking, false);
   g.advance(Date.now());
   assert.equal(g.s.g.pending.length, 2);
-  g.verdict(b, yes('Zebra', 2));
+  g.verdict(b, yes('Zebra Zindabad', 2));
   assert.equal(g.s.g.pending.length, 1);
   g.advance(Date.now());
   assert.equal(g.s.players[ids[1]].score, 70);
@@ -89,11 +89,11 @@ test('bomb: moves on at once, yes pays, no brings it straight back', () => {
   assert.notEqual(G.holder, a);
   assert.ok(G.fuse - Date.now() > 3000, 'cannot burst while the AI thinks');
   assert.equal(g.act(G.holder, { t: 'jhooth' }), undefined, 'no jhooth while the AI thinks');
-  g.verdict(g.jobs.pop(), yes('Zebra', 2));
+  g.verdict(g.jobs.pop(), yes('Zebra Zindabad', 2));
   assert.equal(g.s.players[a].score, 70);
   assert.ok(G.cards[a]);
   const b = G.holder;
-  assert.ok(say(g, b, 'zebra').bad, 'already said');
+  assert.ok(say(g, b, 'zebra zindabad').bad, 'already said');
   g.jobs.length = 0;
   say(g, b, junk(g, 'other'));
   g.verdict(g.jobs.pop(), no);

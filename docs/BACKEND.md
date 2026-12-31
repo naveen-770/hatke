@@ -192,7 +192,7 @@ To add a sound, write a function in `kit()` and call it from `public/app.js` wit
 
 - **Clock:** midnight is in the device's own time zone. In a room the time comes from the server, so every screen counts together.
 - **Order:** banners and voices at 60, 30, 10, 5 and 1 minutes; a full-screen final minute (only the last 10 seconds if a question is open); 75 seconds of fireworks.
-- **Hold:** the host cannot start a new question so close to midnight that it would still be running during the countdown.
+- **Hold:** the host cannot start a question that could still be open when the final minute begins, so the music starts on time.
 - **Fireworks from phones:** a tap sends the normal `emo` message, and the TV draws it as a firework with that player's name.
 - **Voices:** recorded clips in `public/ny/` (made with Deepgram Aura on Workers AI; four voices, a to d, count together). The page trims the silence and evens out the loudness. If a clip has not loaded, the device's own speech voice is used.
 - **Songs:** `public/song.js` plays two songs in YouTube's own player, one in the final minute and one from midnight. Only one screen plays them: the TV, else the host's phone, else a laptop that is not in a room. Both load 2 minutes early at volume 0 and wait paused, so they start at once. Until someone has clicked the page, browsers allow no sound, so the video plays silently and the screen asks for a click. While a song plays, the game's own notes and beeps stay off and the song dips under each voice. No song file is in this repo. If YouTube is blocked, slow or showing an ad, the game plays its own music.

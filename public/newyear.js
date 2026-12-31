@@ -212,7 +212,7 @@ export function newYear({ tv, now, state, audio, quiet, level, tx, buzz, toast, 
     close() { closed = mode; manual = false; show(''); },
     // A reaction during the midnight show becomes that player's firework.
     tap(name, mine) { if (mode !== 'party') return false; if (!mine) rocket(undefined, undefined, name); return true; },
-    // No new question right before midnight: it would still be running during the countdown.
-    hold(secs) { const ms = left(); if (ms <= 0 || ms > (secs + 20) * 1000) return false; toast('Midnight first! The game waits for you.'); return true; },
+    // No new question that could still be open when the final minute, and its music, begin.
+    hold(secs) { const ms = left(); if (ms <= 0 || ms > (secs + 65) * 1000) return false; toast('Midnight first! The game waits for you.'); return true; },
   };
 }
