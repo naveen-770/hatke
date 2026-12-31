@@ -1,6 +1,6 @@
 // New Year's Eve: a live clock all day on 31 December, a full-screen final minute, and the midnight show.
 // It hides itself on every other day. ?midnight=70 rehearses it with 70 seconds to go.
-import { song } from './song.js';
+import { ID, song } from './song.js';
 const HOUR = 3600e3, SHOW = 75000;
 const COLS = ['#ff2e63', '#ff7a00', '#ffd500', '#3ddc4b', '#12c9ff', '#8a4dff', '#ff4fd8'];
 // What is said, and when: seconds left, name of the voice clip, words.
@@ -123,6 +123,7 @@ export function newYear({ tv, now, state, audio, level, tx, buzz, toast, changed
   }
   // Music starts as soon as sound is allowed, even if that is after the screen has opened.
   function music() {
+    if (!ID) return;
     const a = audio(), ms = left(), show = mode === 'final' || mode === 'party';
     // The TV fetches the song 75 seconds early, silently, so it is ready and any ad has time to finish.
     if (tv && a && !yt && (show || (ms > 0 && ms <= 75000))) { yt = song(level); chorus = false; }

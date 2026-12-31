@@ -195,5 +195,5 @@ To add a sound, write a function in `kit()` and call it from `public/app.js` wit
 - **Hold:** the host cannot start a new question so close to midnight that it would still be running during the countdown.
 - **Fireworks from phones:** a tap sends the normal `emo` message, and the TV draws it as a firework with that player's name.
 - **Voices:** recorded clips in `public/ny/` (made with Deepgram Aura on Workers AI; four voices, a to d, count together). The page trims the silence and evens out the loudness. If a clip has not loaded, the device's own speech voice is used.
-- **Song:** `public/song.js` plays one song in YouTube's own player, on the TV only: quietly in the final minute, then from its chorus at midnight. No song file is in this repo. If YouTube is blocked, slow or showing an ad, the game plays its own music.
+- **Song:** `public/song.js` plays one song in YouTube's own player, on the TV only: quietly in the final minute, then from its chorus at midnight. No song file is in this repo. The video is `ID` in that file; if it is empty there is no music. If YouTube is blocked, slow or showing an ad, the game plays its own music.
 - **Rehearse:** add `?midnight=70` to any address to start with 70 seconds to go.
