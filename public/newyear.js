@@ -19,24 +19,33 @@ export function newYear({ tv, now, state, audio, level, tx, buzz, toast, changed
 
   // ---------- voices ----------
   const clips = new Map(); let wanted = false;
+  // Clips differ in loudness and begin with silence: find where the voice starts, and the gain that evens it out.
+  function even(buffer) {
+    const d = buffer.getChannelData(0); let peak = 0, sum = 0;
+    for (const x of d) peak = Math.max(peak, Math.abs(x));
+    const from = Math.max(0, d.findIndex((x) => Math.abs(x) > peak * 0.08));
+    for (let i = from; i < d.length; i++) sum += d[i] * d[i];
+    const rms = Math.sqrt(sum / (d.length - from)) || 1;
+    return { buffer, from: Math.max(0, from / buffer.sampleRate - 0.01), gain: Math.min(0.12 / rms, 0.9 / (peak || 1)) };
+  }
   function load() {
     const a = audio(); if (wanted || !a) return; wanted = true;
     const names = [...CALLS.map((c) => c[1]), 'hny', 'naya', ...COUNT.slice(1).flatMap((_, i) => VOICES.map((v) => `${i + 1}${v}`))];
-    for (const n of names) fetch(`/ny/${n}.mp3`).then((r) => (/audio/.test(r.headers.get('content-type')) ? r.arrayBuffer() : Promise.reject())).then((b) => a.ac.decodeAudioData(b)).then((b) => clips.set(n, b)).catch(() => {});
+    for (const n of names) fetch(`/ny/${n}.mp3`).then((r) => (/audio/.test(r.headers.get('content-type')) ? r.arrayBuffer() : Promise.reject())).then((b) => a.ac.decodeAudioData(b)).then((b) => clips.set(n, even(b))).catch(() => {});
   }
   function clip(name, v = 1, when = 0, rate = 1) {
     const a = audio(), b = clips.get(name); if (!a || !b) return false;
-    const s = a.ac.createBufferSource(), g = a.ac.createGain(); s.buffer = b; s.playbackRate.value = rate; g.gain.value = v;
-    s.connect(g).connect(a.out); s.start(a.ac.currentTime + when); return true;
+    const s = a.ac.createBufferSource(), g = a.ac.createGain(); s.buffer = b.buffer; s.playbackRate.value = rate; g.gain.value = v * b.gain;
+    s.connect(g).connect(a.out); s.start(a.ac.currentTime + when, b.from); return true;
   }
   // Uses this device's own voice if a clip has not arrived.
   function speak(name, words) {
     if (!audio()) return;
-    if (clip(name, 2.2)) return;
+    if (clip(name, 1.5)) return;
     try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(words), vs = speechSynthesis.getVoices(); u.voice = vs.find((x) => x.lang === 'en-IN') || vs.find((x) => /Google UK English F/.test(x.name)) || null; u.volume = level(); u.rate = 1.1; u.pitch = 1.2; speechSynthesis.speak(u); } catch { /* no voices */ }
   }
   function shout(n) {
-    const got = VOICES.filter((v, i) => clip(n + v, 1.3, i * 0.025, 1 + (i - 1.5) * 0.04)).length;
+    const got = VOICES.filter((v, i) => clip(n + v, 0.8, i * 0.025, 1 + (i - 1.5) * 0.04)).length;
     if (!got) speak('', COUNT[n]);
   }
 

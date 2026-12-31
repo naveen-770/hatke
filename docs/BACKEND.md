@@ -194,5 +194,5 @@ To add a sound, write a function in `kit()` and call it from `public/app.js` wit
 - **Order:** banners and voices at 60, 30, 10, 5 and 1 minutes; a full-screen final minute (only the last 10 seconds if a question is open); 75 seconds of fireworks.
 - **Hold:** the host cannot start a new question so close to midnight that it would still be running during the countdown.
 - **Fireworks from phones:** a tap sends the normal `emo` message, and the TV draws it as a firework with that player's name.
-- **Voices:** plays `/ny/<name>.mp3` if the file exists, otherwise the device's own speech voice.
+- **Voices:** recorded clips in `public/ny/` (made with Deepgram Aura on Workers AI; four voices, a to d, count together). The page trims the silence and evens out the loudness. If a clip has not loaded, the device's own speech voice is used.
 - **Rehearse:** add `?midnight=70` to any address to start with 70 seconds to go.
