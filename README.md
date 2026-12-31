@@ -57,5 +57,6 @@ Open http://localhost:8799. Everything works except the AI judge, so answers tha
 
 More detail:
 
+- [AGENTS.md](AGENTS.md): what an AI assistant should read before changing anything
 - [docs/BACKEND.md](docs/BACKEND.md): the server, the rooms, the AI judge and why this model
 - [CONTRIBUTING.md](CONTRIBUTING.md): set up, add questions, test and send a change

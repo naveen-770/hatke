@@ -74,6 +74,7 @@ function wakeAudio() {
   } catch { /* no audio */ }
 }
 for (const e of ['pointerdown', 'touchend', 'click', 'keydown']) addEventListener(e, wakeAudio, { passive: true });
+if (tv) wakeAudio(); // a click on the page before this one, such as "Use this as the TV screen", is often enough
 // Tells the room whether the TV can be heard. While it can, the phones leave the sound to it.
 function tellSound() { if (tv && ws?.readyState === 1) ws.send(JSON.stringify({ t: 'snd', on: running() })); }
 const loud = () => tv || !!S?.loud;
@@ -617,7 +618,7 @@ function fx(t) {
   if (bits.length) requestAnimationFrame(fx); else { fxOn = false; fxAt = 0; }
 }
 // New Year's Eve: the clock, the final minute and the midnight show.
-const ny = newYear({ tv, now, state: () => (joined && !dead ? S : null), audio: () => (can() && (tv || !S?.loud) ? { ac, K, out: master } : null), level: () => (tv ? Math.min(1, VOL[vol]) : 1), tx, buzz, toast, changed: () => bed(), calm, params, AV, esc });
+const ny = newYear({ tv, now, state: () => (joined && !dead ? S : null), audio: () => (can() && (tv || !S?.loud) ? { ac, K, out: master } : null), quiet: () => mute, level: () => (tv ? Math.min(1, VOL[vol]) : 1), tx, buzz, toast, changed: () => bed(), calm, params, AV, esc });
 
 // ---------- input ----------
 const saveMe = () => { const n = $('name'); if (n) { myName = n.value.trim(); store.set('hatke-name' + slot, myName); store.set('hatke-av' + slot, myAv); } };

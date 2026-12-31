@@ -166,7 +166,7 @@ Both are at the top of `src/judge.js`. To use another provider, pass `Judge` any
 
 ## Sound
 
-Every sound is made in code by `public/sound.js`; there are no audio files.
+Every sound is made in code by `public/sound.js`; the only audio files are the New Year voices in `public/ny/`.
 
 - **The TV plays the sounds.** It tells the room with `snd` once its sound is on, and the room sends `loud` to the phones so they stay quiet. A browser only allows sound after a click, so until someone clicks the TV page the phones keep playing their own sounds.
 - **Volume** is set on the TV and remembered in that browser. A limiter keeps many sounds at once from distorting.
@@ -195,5 +195,5 @@ To add a sound, write a function in `kit()` and call it from `public/app.js` wit
 - **Hold:** the host cannot start a new question so close to midnight that it would still be running during the countdown.
 - **Fireworks from phones:** a tap sends the normal `emo` message, and the TV draws it as a firework with that player's name.
 - **Voices:** recorded clips in `public/ny/` (made with Deepgram Aura on Workers AI; four voices, a to d, count together). The page trims the silence and evens out the loudness. If a clip has not loaded, the device's own speech voice is used.
-- **Songs:** `public/song.js` plays two songs in YouTube's own player, on the TV only: one in the final minute, one from midnight. The midnight one loads 90 seconds early and waits paused, so it starts at once. While a song plays, the game's own notes and beeps stay off and the song dips under each voice. No song file is in this repo. If YouTube is blocked, slow or showing an ad, the game plays its own music.
+- **Songs:** `public/song.js` plays two songs in YouTube's own player, one in the final minute and one from midnight. Only one screen plays them: the TV, else the host's phone, else a laptop that is not in a room. Both load 2 minutes early at volume 0 and wait paused, so they start at once. Until someone has clicked the page, browsers allow no sound, so the video plays silently and the screen asks for a click. While a song plays, the game's own notes and beeps stay off and the song dips under each voice. No song file is in this repo. If YouTube is blocked, slow or showing an ad, the game plays its own music.
 - **Rehearse:** add `?midnight=70` to any address to start with 70 seconds to go.

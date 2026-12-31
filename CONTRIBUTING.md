@@ -2,6 +2,8 @@
 
 Thanks for helping! You don't need to know the whole code. Adding good questions is one of the most useful things you can do.
 
+**Using an AI assistant?** Ask it to read [AGENTS.md](AGENTS.md) first. Many tools pick it up by themselves.
+
 ## 1. Set up
 
 You need [Node.js](https://nodejs.org) 20 or newer and [Git](https://git-scm.com).
@@ -25,7 +27,7 @@ No account or key is needed. The AI judge is off in this mode, so unlisted answe
 - `http://localhost:8799/CODE?p=2`, `?p=3` and so on: each number is a different player
 - `http://localhost:8799/tv/CODE`: the TV screen
 
-**See the New Year countdown:** `http://localhost:8799/?midnight=1`
+**See the New Year countdown:** `http://localhost:8799/?midnight=75`
 
 ### Run it with the AI judge
 
@@ -46,7 +48,8 @@ npm run dev:ai
 | The AI's prompt or model | `src/judge.js` |
 | Connections and saving | `src/room.js` |
 | Phone and TV pages | `public/app.js`, `public/style.css` |
-| Sounds and music | `public/sound.js` (made in code, no audio files) |
+| Sounds and music | `public/sound.js` (made in code) |
+| New Year's Eve show | `public/newyear.js`, `public/song.js`, voices in `public/ny/` |
 | Backgrounds | `public/scenes.js` |
 
 [docs/BACKEND.md](docs/BACKEND.md) explains how the parts fit together.
@@ -147,7 +150,7 @@ If your copy is old, get the latest first. New questions are added often.
 - **The TV is only a screen.** It is never a player.
 - **One room, one question, once.** A question must never come back in the same room, in any game. The tests check this.
 - **Results wait for the host.** Please don't add a timer that moves on by itself.
-- **No audio files.** Every sound is made in `public/sound.js`, so there is nothing to download and no copyright problem. No film songs, please.
+- **No song files.** The game's sounds are made in `public/sound.js`. The only audio files are our own New Year voices in `public/ny/`. Real songs play through YouTube's player, never from a copy in this repo.
 - **Pushing does not update the live game.** The owner publishes it with `npm run deploy`.
 - **Your own copy online:** `npx wrangler login`, then `npm run deploy`. It goes to your Cloudflare account, not the live game.
 - **No secrets in the repo.** The project needs no keys, so never commit any.

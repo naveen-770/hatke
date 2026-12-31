@@ -9,14 +9,16 @@ const COUNT = ['', 'One!', 'Two!', 'Three!', 'Four!', 'Five!', 'Six!', 'Seven!',
 const HYPE = [[50, 'Sab log khade ho jao!'], [40, 'Glasses ready?'], [30, 'Phones up!'], [20, 'Find someone to hug!'], [10, 'Get loud!'], [0, '']];
 const VOICES = ['a', 'b', 'c', 'd']; // four people count together
 
-export function newYear({ tv, now, state, audio, level, tx, buzz, toast, changed, calm, params, AV, esc }) {
+export function newYear({ tv, now, state, audio, quiet, level, tx, buzz, toast, changed, calm, params, AV, esc }) {
   const box = document.getElementById('midnight'), pill = document.getElementById('ny'), top = document.getElementById('top'), main = document.getElementById('main');
   const p = Number(params.get('midnight')) || 0, preview = p ? Date.now() + (p === 1 ? 13 : Math.min(p, 86000)) * 1000 : 0;
   const target = () => { const d = new Date(now()); return preview || new Date(d.getFullYear() + (d.getMonth() ? 1 : 0), 0, 1).getTime(); };
   const year = () => (preview ? new Date(Date.now() + 200 * 24 * HOUR).getFullYear() : new Date(target()).getFullYear());
   const left = () => target() - (preview ? Date.now() : now());
   const playing = () => ['ask', 'match', 'vote', 'get', 'pick', 'bomb'].includes(state()?.phase);
-  let mode = '', manual = false, closed = '', was = null, wasPlaying = false, tune = null, tapped = 0, lead = null, night = null, begun = false, dip = 0;
+  let mode = '', manual = false, closed = '', was = null, wasPlaying = false, tune = null, tapped = 0, lead = null, night = null, dip = 0;
+  // Browsers allow no sound until the page has been clicked once, so ask for that click.
+  const tapme = document.createElement('div'); tapme.id = 'nytap'; tapme.textContent = tv ? 'Click anywhere for sound' : 'Tap anywhere for sound'; tapme.hidden = true; document.body.append(tapme);
 
   // ---------- voices ----------
   const clips = new Map(); let wanted = false;
@@ -123,29 +125,32 @@ export function newYear({ tv, now, state, audio, level, tx, buzz, toast, changed
     if (soft) { under(1.5); speak('hny', 'Happy New Year!'); } // the song says the rest
     else if (left() > -3000) { speak('hny', 'Happy New Year!'); setTimeout(() => { if (mode === 'party') speak('naya', 'Naya saal mubarak ho!'); }, 4200); } else speak('hny', 'Happy New Year!');
   }
+  // One screen plays the songs: the TV. Without one, the host's phone, or a laptop that is not in a room.
+  const stage = () => { const x = state(); return tv ? !!x : !quiet() && (x ? !x.loud && x.host === x.me : !!preview || innerWidth >= 900); };
   // True while a real song plays or is about to. The game's own notes and beeps would clash with it, so they stay off.
-  const real = () => tv && !!(mode === 'final' ? (lead ? lead.live || (!lead.bad && lead.age < 6000) : left() > 45000 || (left() <= 12000 && night?.held)) : night && (night.live || night.held || (!night.bad && night.age < 4000)));
-  // Two songs on the TV: one under the last minute, one from midnight. The second loads first, silently, and waits
-  // paused at its best part, so any ad is over and it starts at once. Only one plays at a time.
+  const real = () => stage() && !!(mode === 'final' ? (lead ? lead.sure : left() <= 12000 && night?.ready) : night?.sure);
+  // Two songs: one under the last minute, one from midnight. Both load 2 minutes early, silently, and wait paused
+  // at their best part, so any ad is over and they start at once.
   function songs(ms, show) {
-    if (!night && (show || (ms > 0 && ms <= 90000))) { night = song(MIDNIGHT, level); begun = false; }
-    if (night && !show && (ms > 90000 || ms <= 0)) { night.stop(3); night = null; lead?.stop(); lead = null; }
-    if (!night) return;
+    const near = ms > 0 && ms <= 120000;
+    if (!stage() || (!show && !near)) { for (const x of [lead, night]) x?.stop(3); lead = night = null; return; }
+    const awake = () => !!audio();
+    if (!lead && ms > 12000) lead = song(COUNTDOWN, level, awake);
+    if (!night) night = song(MIDNIGHT, level, awake);
+    lead?.warm(); if (!lead || lead.ready || lead.live || lead.bad || lead.age > 8000) night.warm();
     box.classList.add('song');
-    if (mode !== 'party') { if (night.live && !night.held) night.hold(); }
-    else {
-      lead?.stop(0.5); lead = null;
-      if (!begun && (night.held || night.live)) { begun = true; if (night.held) night.go(); else night.restart(); }
-      night.volume(begun ? (performance.now() < dip ? 0.45 : 1) : 0, 0.6);
-    }
-    if (!lead && mode === 'final' && ms > 12000 && ms <= 60000 && (night.held || ms < 50000)) lead = song(COUNTDOWN, level);
+    if (mode === 'party') { lead?.stop(0.5); lead = null; night.go(); night.volume(performance.now() < dip ? 0.45 : 1, 0.6); }
     // Low under the voices, lower for the count, and gone by midnight, so the next song starts clean.
-    if (lead) { if (mode !== 'final' || !lead.live) lead.volume(0); else if (ms <= 3100) lead.volume(0, 2.8); else lead.volume(ms <= 10500 ? 0.22 : performance.now() < dip ? 0.2 : 0.5, ms <= 10500 ? 0.8 : 0.4); }
+    else if (mode === 'final' && lead) {
+      if (ms > 12000) lead.go();
+      if (ms <= 3100) lead.volume(0, 2.8); else lead.volume(ms <= 10500 ? 0.22 : performance.now() < dip ? 0.2 : 0.5, ms <= 10500 ? 0.8 : 0.4);
+    } else lead?.volume(0);
   }
   // Music starts as soon as sound is allowed, even if that is after the screen has opened.
   function music() {
     const a = audio(), ms = left();
-    if (tv && a) songs(ms, mode === 'final' || mode === 'party');
+    songs(ms, mode === 'final' || mode === 'party');
+    tapme.hidden = !!a || !stage() || !(mode === 'final' || mode === 'party' || (tv && ms > 0 && ms <= 24 * HOUR));
     if (!a || real()) { tune?.(); tune = null; return; }
     if (tune) return;
     if (mode === 'final' && ms > 10500) tune = a.K.music('hatke', () => (left() > 10000 ? 1 - left() / 60000 : null));
