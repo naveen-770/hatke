@@ -17,6 +17,7 @@
 <header id="top" hidden>
   <button id="menuBtn" data-a="menu" aria-label="Room menu"></button>
   <div id="vol" role="group" aria-label="TV volume" hidden><button data-a="vol" data-v="0">Mute</button><button data-a="vol" data-v="1">Low</button><button data-a="vol" data-v="2">Medium</button><button data-a="vol" data-v="3">Loud</button></div>
+  <button id="ny" data-a="ny" aria-label="New Year countdown, full screen" hidden></button>
   <div id="clock" role="timer" hidden></div>
   <div id="mine"></div>
 </header>
@@ -32,7 +33,7 @@
 <div id="storm" aria-hidden="true"></div>
 <div id="emos" aria-hidden="true"></div>
 <canvas id="fx" aria-hidden="true"></canvas>
-<div id="midnight" hidden></div>
+<div id="midnight" role="dialog" aria-label="New Year countdown" hidden></div>
 <dialog id="menu"></dialog>
 <script type="module" src="/app.js"></script>
 </body>

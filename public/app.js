@@ -1,5 +1,6 @@
 import qrcode from '/qr.js';
 import { kit, pace } from '/sound.js';
+import { newYear } from '/newyear.js';
 import { SCENE, WIDE, THEME, GARLAND } from '/scenes.js';
 
 const $ = (id) => document.getElementById(id);
@@ -92,7 +93,7 @@ function voice(id) {
 const allDone = () => !!S?.players.some((p) => p.on) && S.players.every((p) => p.done || !p.on);
 let bedOn = '', bedStop = null, bedHeat = null, heartT;
 function bed() {
-  const want = !tv || !running() || !S || dead ? '' : S.phase === 'ask' ? 'ask' + S.mode + S.round : S.phase === 'bomb' ? 'bomb' : '';
+  const want = !tv || !running() || !S || dead || ny.covering ? '' : S.phase === 'ask' ? 'ask' + S.mode + S.round : S.phase === 'bomb' ? 'bomb' : '';
   if (want !== bedOn) {
     bedStop?.(); bedStop = bedHeat = null; bedOn = want;
     if (want === 'bomb') { [bedHeat, bedStop] = K.fuse(); heartbeat(); }
@@ -569,7 +570,7 @@ setInterval(clock, 100);
 let toastT;
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => { t.classList.remove('on'); toastT = setTimeout(() => { t.textContent = ''; }, 250); }, 2300); }
 function floatEmo(m) {
-  if (!S) return;
+  if (!S || ny.tap(P(m.id).name, m.id === S.me)) return;
   if (tv) emoSound(m);
   if ($('emos').childElementCount > 24) return;
   const s = document.createElement('span'); s.textContent = EMO[m.e]; s.style.left = 8 + Math.random() * 76 + '%';
@@ -615,17 +616,8 @@ function fx(t) {
   }
   if (bits.length) requestAnimationFrame(fx); else { fxOn = false; fxAt = 0; }
 }
-// New Year countdown, from this device's own clock. ?midnight=1 previews it.
-const preview = params.get('midnight') ? Date.now() + 13000 : 0;
-let hny = 0;
-setInterval(() => {
-  const d = new Date(), el = $('midnight');
-  const at = preview || new Date(d.getMonth() === 0 ? d.getFullYear() : d.getFullYear() + 1, 0, 1).getTime();
-  const left = at - Date.now();
-  if (left > 0 && left <= 10000) { const n = String(Math.ceil(left / 1000)); if (el.textContent !== n) { el.textContent = n; tone(600, 0.1, 'square', 0.1); } el.hidden = false; }
-  else if (left <= 0 && left > -9000) { if (el.className !== 'hny') { el.className = 'hny'; el.textContent = 'Happy New Year!'; el.hidden = false; bang(); buzz([200, 100, 200, 100, 400]); } if (Date.now() - hny > 650) { hny = Date.now(); burst(); } }
-  else if (!el.hidden) el.hidden = true;
-}, 200);
+// New Year's Eve: the clock, the final minute and the midnight show.
+const ny = newYear({ tv, now, state: () => (joined && !dead ? S : null), audio: () => (can() && (tv || !S?.loud) ? { ac, K, out: master } : null), level: () => (tv ? Math.min(1, VOL[vol]) : 1), tx, buzz, toast, changed: () => bed(), calm, params, AV, esc });
 
 // ---------- input ----------
 const saveMe = () => { const n = $('name'); if (n) { myName = n.value.trim(); store.set('hatke-name' + slot, myName); store.set('hatke-av' + slot, myAv); } };
@@ -635,6 +627,7 @@ function enter() {
   joined = true; history.replaceState(null, '', `/${room}${location.search}`); render(); connect(); keepAwake();
 }
 const doJoinCode = () => { const c = $('code').value.trim().toUpperCase(); if (!/^[A-Z]{4}$/.test(c)) return toast('The code has 4 letters.'); room = c; enter(); };
+const late = () => ny.hold((S.phase === 'lobby' ? S.set.mode : S.mode) === 'bomb' ? 55 : S.set.secs);
 const actions = {
   av(b) { saveMe(); myAv = +b.dataset.i; store.set('hatke-av' + slot, myAv); main.querySelectorAll('.avs button').forEach((x) => x.setAttribute('aria-pressed', x === b)); },
   async new(b) {
@@ -672,13 +665,15 @@ const actions = {
   pack(b) { const v = b.dataset.v, has = S.set.packs.includes(v); if (has && S.set.packs.length === 1) return toast('Keep at least one topic.'); tx({ t: 'set', set: { packs: has ? S.set.packs.filter((x) => x !== v) : [...S.set.packs, v] } }); },
   team() { tx({ t: 'team' }); }, shuffle() { tx({ t: 'team', shuffle: true }); },
   kick(b) { if (confirm(`Remove ${P(b.dataset.id).name}?`)) tx({ t: 'kick', id: b.dataset.id }); },
-  start() { tx({ t: 'start' }); }, lobby() { $('menu').close(); tx({ t: 'lobby' }); },
-  next() { tx({ t: 'next', ...drawn }); },
+  ny() { ny.open(); }, nyclose() { ny.close(); },
+  start() { if (!late()) tx({ t: 'start' }); }, lobby() { $('menu').close(); tx({ t: 'lobby' }); },
+  next() { if (!(S.phase === 'intro' || (S.phase === 'reveal' && S.round < S.total) || (S.phase === 'boom' && S.players.filter((p) => p.lives).length > 1)) || !late()) tx({ t: 'next', ...drawn }); },
   vote(b) { tx({ t: 'vote', r: drawn.r, id: b.dataset.id, d: +b.dataset.d }); },
   change() { editing = true; say.value = S.mine.text; render(); box(); say.focus(); say.select(); typingSoon(); },
   unchange() { say.value = ''; editing = false; clearTimeout(typingT); typingT = 0; tx({ t: 'typing', r: S.round, v: S.swaps, text: '' }); render(); box(); },
   retry() { say.focus(); say.select(); }, keep() { tx({ t: 'keep', r: S.round, v: S.swaps, dbl }); },
   swap() {
+    if (late()) return;
     if (armed) { clearTimeout(armed); armed = 0; tx({ t: 'swap', r: drawn.r, v: drawn.v }); }
     else armed = setTimeout(() => { armed = 0; render(); }, 3000);
     render();

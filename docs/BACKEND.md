@@ -26,6 +26,7 @@ The server decides everything: the timer, the scores and who is right. Phones an
 | `src/ulta.txt` | Prompts for Ulta Hatke |
 | `public/app.js` | The phone and TV pages |
 | `public/sound.js` | Every sound, made in code |
+| `public/newyear.js` | New Year's Eve clock, countdown and midnight show |
 | `public/scenes.js` | Background drawings: a tall one for phones and a wide one for TVs, per game |
 | `wrangler.jsonc` | Cloudflare settings |
 
@@ -184,3 +185,14 @@ To add a sound, write a function in `kit()` and call it from `public/app.js` wit
 - Look-alikes count as one question. In `src/ulta.txt`, `Best pizza topping | Name a pizza topping or a Domino's order` links an Ulta Hatke prompt to a question in `src/bank.txt`, so a room only gets one of them.
 
 **In a new room,** the phones help. Each phone keeps short ids of the questions it has played and sends them when it joins. The new room leaves those for last, oldest first.
+
+## New Year's Eve
+
+`public/newyear.js` runs in the browser only and hides itself except from 31 December (24 hours before midnight) to 6 AM on 1 January.
+
+- **Clock:** midnight is in the device's own time zone. In a room the time comes from the server, so every screen counts together.
+- **Order:** banners and voices at 60, 30, 10, 5 and 1 minutes; a full-screen final minute (only the last 10 seconds if a question is open); 75 seconds of fireworks.
+- **Hold:** the host cannot start a new question so close to midnight that it would still be running during the countdown.
+- **Fireworks from phones:** a tap sends the normal `emo` message, and the TV draws it as a firework with that player's name.
+- **Voices:** plays `/ny/<name>.mp3` if the file exists, otherwise the device's own speech voice.
+- **Rehearse:** add `?midnight=70` to any address to start with 70 seconds to go.

@@ -101,6 +101,40 @@ export function kit(ac, out) {
     cheer() { noise(1.7, 0.3, 'bandpass', 900, 1300, 0, { q: 0.7, a: 0.4 }); for (let i = 0; i < 6; i++) tone(500 + Math.random() * 300, 0.7, 'triangle', 0.05, 900 + Math.random() * 300, 0.15 + Math.random() * 0.4, { a: 0.2 }); },
   };
 
+  // ---------- New Year ----------
+  K.chime = () => [523, 659, 784, 1047].forEach((f, i) => bell(f, 0.16, 1.6, i * 0.14));
+  K.count = (n) => { tone(110, 0.5, 'sine', 0.6, 38); noise(0.25, 0.3, 'lowpass', 2500, 300); const f = 330 * 2 ** ((10 - n) / 12); tone(f, 0.3, 'sawtooth', 0.12, f, 0, { lp: 2400 }); tone(f * 1.5, 0.3, 'square', 0.06, f * 1.5, 0, { lp: 2400 }); };
+  // Climbs for d seconds under the last ten counts.
+  K.rise = (d) => { noise(d, 0.28, 'bandpass', 300, 7000, 0, { q: 1.5, a: d * 0.95 }); tone(110, d, 'sawtooth', 0.12, 880, 0, { lp: 1800, a: d * 0.95 }); };
+  K.whistle = () => tone(500 + Math.random() * 300, 0.55, 'sine', 0.05, 2200 + Math.random() * 900, 0, { a: 0.1 });
+  K.crack = () => { noise(0.45, 0.5, 'lowpass', 2600, 120); tone(95, 0.3, 'sine', 0.35, 32); for (let i = 0; i < 6; i++) noise(0.025, 0.16, 'highpass', 3500, 3500, 0.18 + Math.random() * 0.5); };
+  K.finale = () => { K.bang(); [0.3, 0.55, 0.9, 1.3].forEach((t) => { noise(0.8, 0.55, 'lowpass', 4000, 150, t); tone(110, 0.5, 'sine', 0.45, 30, t); }); for (const t of [0.1, 1.4, 2.7]) noise(2, 0.4, 'bandpass', 950, 1350, t, { q: 0.7, a: 0.4 }); for (let i = 0; i < 14; i++) tone(480 + Math.random() * 400, 0.8, 'triangle', 0.05, 900 + Math.random() * 500, 0.2 + Math.random() * 2.6, { a: 0.2 }); [0.4, 1.5].forEach((t) => tone(620, 0.7, 'sawtooth', 0.07, 760, t, { lp: 2000, a: 0.05 })); };
+  // Auld Lang Syne, an old tune anyone may use, over dhol and a dance beat. Notes are [steps from F, beats].
+  const SYNE = [[-5, 1], [0, 1.5], [0, 0.5], [0, 1], [4, 1], [2, 1.5], [0, 0.5], [2, 1], [4, 1], [0, 1.5], [0, 0.5], [4, 1], [7, 1], [9, 3], [9, 1], [7, 1.5], [4, 0.5], [4, 1], [0, 1], [2, 1.5], [0, 0.5], [2, 1], [4, 1], [0, 1.5], [-3, 0.5], [-3, 1], [-5, 1], [0, 3], [9, 1],
+    [7, 1.5], [4, 0.5], [4, 1], [0, 1], [2, 1.5], [0, 0.5], [2, 1], [9, 1], [7, 1.5], [4, 0.5], [4, 1], [7, 1], [9, 3], [12, 1], [7, 1.5], [4, 0.5], [4, 1], [0, 1], [2, 1.5], [0, 0.5], [2, 1], [4, 1], [0, 1.5], [-3, 0.5], [-3, 1], [-5, 1], [0, 3]];
+  const BASS = [0, -5, 0, 5, 0, -5, 5, 0], LEAD = new Map();
+  { let b = 0; for (const [n, d] of SYNE) { LEAD.set(b * 4, [n, d]); b += d; } } // in quarter beats; 64 beats round
+  K.party = (wait = 0) => {
+    const g = ac.createGain(); g.gain.value = 1; g.connect(out);
+    const q = 60 / 126 / 4, o = { dest: g }; let i = 0, next = ac.currentTime + 0.05 + wait, timer, off = false;
+    const step = () => {
+      if (off) return;
+      if (next < ac.currentTime) next = ac.currentTime + 0.02;
+      for (; next < ac.currentTime + 0.25; next += q, i++) {
+        const w = next - ac.currentTime, n = i % 256, b = n % 16, root = 87.3 * 2 ** (BASS[Math.floor(((n + 252) % 256) / 16) % 8] / 12), m = LEAD.get(n);
+        if (b % 4 === 0) tone(150, 0.2, 'sine', 0.55, 42, w, o);
+        if (b % 8 === 4) noise(0.14, 0.34, 'bandpass', 1500, 1200, w, { q: 0.8, dest: g });
+        if (b % 4 === 2) { noise(0.05, 0.12, 'highpass', 7000, 7000, w, o); for (const k of [2, 2.52, 3]) tone(root * k * 2, 0.13, 'sawtooth', 0.045, undefined, w, { lp: 2600, dest: g }); }
+        if ('x..x..x.x..x.xx.'[b] === 'x') tone(b % 3 ? 430 : 560, 0.06, 'triangle', 0.12, 280, w, o);
+        if (b % 4 !== 0) tone(root, 0.1, 'sawtooth', 0.13, undefined, w, { lp: 500, dest: g });
+        if (m) { const f = 698.5 * 2 ** (m[0] / 12), d = m[1] * q * 4 * 0.95; tone(f, d, 'sawtooth', 0.13, undefined, w, { lp: 3400, a: 0.012, dest: g }); tone(f * 1.006, d, 'square', 0.07, undefined, w, { lp: 3400, a: 0.012, dest: g }); tone(f / 2, d, 'triangle', 0.12, undefined, w, o); }
+      }
+      timer = setTimeout(step, 70);
+    };
+    step();
+    return () => { off = true; clearTimeout(timer); g.gain.setTargetAtTime(0, ac.currentTime, 0.25); setTimeout(() => g.disconnect(), 1500); };
+  };
+
   // Thinking music: a tabla and a small tune. hurry() goes from 0 to 1 as time runs out, or gives null to stay silent.
   const ROOT = { hatke: 220, ulta: 247, team: 196 };
   const RIFF = [0, 4, 7, 4, 9, 7, 4, 2, 0, 4, 7, 12, 9, 7, 4, 7], TABLA = 'D.tkD.t.D.tkDkt.';
