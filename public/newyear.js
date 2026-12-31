@@ -1,5 +1,6 @@
 // New Year's Eve: a live clock all day on 31 December, a full-screen final minute, and the midnight show.
 // It hides itself on every other day. ?midnight=70 rehearses it with 70 seconds to go.
+import { song } from './song.js';
 const HOUR = 3600e3, SHOW = 75000;
 const COLS = ['#ff2e63', '#ff7a00', '#ffd500', '#3ddc4b', '#12c9ff', '#8a4dff', '#ff4fd8'];
 // What is said, and when: seconds left, name of the voice clip, words.
@@ -15,7 +16,7 @@ export function newYear({ tv, now, state, audio, level, tx, buzz, toast, changed
   const year = () => (preview ? new Date(Date.now() + 200 * 24 * HOUR).getFullYear() : new Date(target()).getFullYear());
   const left = () => target() - (preview ? Date.now() : now());
   const playing = () => ['ask', 'match', 'vote', 'get', 'pick', 'bomb'].includes(state()?.phase);
-  let mode = '', manual = false, closed = '', was = null, wasPlaying = false, tune = null, tapped = 0;
+  let mode = '', manual = false, closed = '', was = null, wasPlaying = false, tune = null, tapped = 0, yt = null, chorus = false;
 
   // ---------- voices ----------
   const clips = new Map(); let wanted = false;
@@ -122,8 +123,17 @@ export function newYear({ tv, now, state, audio, level, tx, buzz, toast, changed
   }
   // Music starts as soon as sound is allowed, even if that is after the screen has opened.
   function music() {
-    const a = audio();
-    if (!a) { tune?.(); tune = null; return; }
+    const a = audio(), ms = left(), show = mode === 'final' || mode === 'party';
+    // The TV fetches the song 75 seconds early, silently, so it is ready and any ad has time to finish.
+    if (tv && a && !yt && (show || (ms > 0 && ms <= 75000))) { yt = song(level); chorus = false; }
+    if (yt && !show && (ms > 75000 || ms <= 0)) { yt.stop(); yt = null; }
+    const real = !!yt?.live;
+    if (yt) {
+      if (real && mode === 'party' && !chorus) { chorus = true; yt.chorus(); }
+      yt.volume(!real || !show ? 0 : mode === 'party' ? (ms > -6500 && ms <= 0 ? 0.45 : 1) : ms > 10500 ? 0.35 : 0.15); // under the voices, then all the way up
+      box.classList.add('song');
+    }
+    if (!a || real) { tune?.(); tune = null; return; }
     if (tune) return;
     if (mode === 'final' && left() > 10500) tune = a.K.music('hatke', () => (left() > 10000 ? 1 - left() / 60000 : null));
     if (mode === 'party') tune = a.K.party(left() > -3000 ? 1.6 : 0);
