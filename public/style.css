@@ -265,7 +265,7 @@ body.hot #send{background:var(--dark);color:var(--yel)}
 .nysong iframe{display:block;width:100%;height:100%;border:0}
 .song .nyt:not(.nyhap){font-size:clamp(24px,3.9vw,64px)}.song .nycrew{max-width:calc(100% - 2*max(376px,26vw + 20px))}
 body:not(.tv) .nysong{left:50%;bottom:auto;top:12px;transform:translateX(-50%);width:min(66vw,320px);border-width:4px}body:not(.tv) .song .nymid{padding-top:calc(min(66vw,320px)*.5625 + 28px)}body:not(.tv) .song .nycrew{max-width:none}
-#nytap{position:fixed;left:50%;bottom:84px;z-index:12;pointer-events:none;translate:-50% 0;padding:.5em 1em;border-radius:99px;background:#ffd500;color:#1c0632;font:400 clamp(24px,3vw,52px)/1.1 Modak,sans-serif;white-space:nowrap;box-shadow:0 0 0 6px #1c0632,0 12px 50px #000;animation:nyhop .6s ease-out infinite alternate}#nytap[hidden]{display:none}
+#nytap{position:fixed;left:50%;bottom:84px;z-index:12;pointer-events:none;translate:-50% 0;padding:.5em 1em;border-radius:99px;background:#ffd500;color:#1c0632;font:400 clamp(24px,3vw,52px)/1.1 Modak,sans-serif;white-space:nowrap;box-shadow:0 0 0 6px #1c0632,0 12px 50px #000;animation:nyhop .6s ease-out infinite alternate}#midnight[hidden]~#nytap{bottom:12px;font-size:clamp(20px,2.4vw,40px)}#nytap[hidden]{display:none}
 dialog{border:0;border-radius:20px;background:var(--bg);color:var(--ink);width:min(420px,calc(100vw - 32px));padding:20px;max-height:88vh;overflow:auto}
 dialog::backdrop{background:rgb(30 0 5/.75)}
 dialog h2{font-size:32px;margin-bottom:14px}
